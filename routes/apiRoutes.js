@@ -15,5 +15,9 @@ router.get('/produk/:id', apiController.getProdukById);
 router.post('/produk', requireAdmin, apiController.createProduk);
 router.put('/produk/:id', requireAdmin, apiController.updateProduk);
 router.delete('/produk/:id', requireAdmin, apiController.deleteProduk);
+router.get('/rekening', apiController.getRekening);
+router.post('/rekening', requireAdmin, apiController.createRekening);
+router.put('/rekening/:id', requireAdmin, apiController.updateRekening);
+router.delete('/rekening/:id', requireAdmin, apiController.deleteRekening);
 
 module.exports = router;

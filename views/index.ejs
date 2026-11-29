@@ -28,6 +28,10 @@ const infoRekening = typeof bankTransfer !== 'undefined' && bankTransfer
   ? bankTransfer
   : { bankName: 'Bank BRI / BCA', accountNumber: '[Nomor Rekening Toko]', accountHolder: appName };
 
+const daftarRekeningAwal = typeof rekening !== 'undefined' && Array.isArray(rekening) && rekening.length > 0
+  ? rekening
+  : [{ nama_bank: infoRekening.bankName, nomor_rekening: infoRekening.accountNumber, atas_nama: infoRekening.accountHolder }];
+
 const endpoints = [
   { method: 'GET', path: '/api/status', href: '/api/status', desc: 'Status kesehatan server' },
   { method: 'GET', path: '/api/produk', href: '/api/produk', desc: 'Daftar seluruh hidangan' },
@@ -468,10 +472,17 @@ const endpoints = [
               </div>
 
               <div id="cart-atm-panel" class="atm-transfer-box" hidden>
-                <div class="atm-bank-card">
-                  <span class="atm-bank-label">Rekening Tujuan Transfer ATM</span>
-                  <span class="atm-bank-account"><%= infoRekening.bankName %> : <span class="mono"><%= infoRekening.accountNumber %></span></span>
-                  <span class="atm-bank-holder">a.n. <%= infoRekening.accountHolder %></span>
+                <div id="cart-atm-list" class="atm-bank-list">
+                  <% daftarRekeningAwal.forEach(function (rek) { %>
+                    <div class="atm-bank-card">
+                      <div class="atm-bank-info">
+                        <span class="atm-bank-label">Rekening Tujuan Transfer ATM</span>
+                        <span class="atm-bank-account"><%= rek.nama_bank %> : <span class="mono"><%= rek.nomor_rekening %></span></span>
+                        <span class="atm-bank-holder">a.n. <%= rek.atas_nama %></span>
+                      </div>
+                      <button type="button" class="api-copy-btn" data-copy-rekening="<%= rek.nomor_rekening %>" aria-label="Salin nomor rekening <%= rek.nama_bank %>">Salin</button>
+                    </div>
+                  <% }); %>
                 </div>
 
                 <div class="atm-upload-zone">
@@ -1608,6 +1619,7 @@ const endpoints = [
 
       const paymentButtons = document.querySelectorAll('[data-payment-method]');
       const atmPanel = document.getElementById('cart-atm-panel');
+      const atmListEl = document.getElementById('cart-atm-list');
       const fileInput = document.getElementById('cart-bukti-file');
       const btnPilihBukti = document.getElementById('btn-pilih-bukti');
       const previewCard = document.getElementById('cart-bukti-preview');
@@ -1830,6 +1842,77 @@ const endpoints = [
         syncSubmitButton();
       }
 
+      function renderRekeningList(list) {
+        if (!atmListEl || !Array.isArray(list) || list.length === 0) return;
+        atmListEl.innerHTML = '';
+        list.forEach((rek) => {
+          const card = document.createElement('div');
+          card.className = 'atm-bank-card';
+
+          const info = document.createElement('div');
+          info.className = 'atm-bank-info';
+
+          const label = document.createElement('span');
+          label.className = 'atm-bank-label';
+          label.textContent = 'Rekening Tujuan Transfer ATM';
+
+          const account = document.createElement('span');
+          account.className = 'atm-bank-account';
+          account.append(document.createTextNode(`${rek.nama_bank} : `));
+          const monoNo = document.createElement('span');
+          monoNo.className = 'mono';
+          monoNo.textContent = rek.nomor_rekening;
+          account.appendChild(monoNo);
+
+          const holder = document.createElement('span');
+          holder.className = 'atm-bank-holder';
+          holder.textContent = `a.n. ${rek.atas_nama}`;
+
+          info.append(label, account, holder);
+
+          const copyBtn = document.createElement('button');
+          copyBtn.type = 'button';
+          copyBtn.className = 'api-copy-btn';
+          copyBtn.dataset.copyRekening = rek.nomor_rekening;
+          copyBtn.setAttribute('aria-label', `Salin nomor rekening ${rek.nama_bank}`);
+          copyBtn.textContent = 'Salin';
+
+          card.append(info, copyBtn);
+          atmListEl.appendChild(card);
+        });
+      }
+
+      async function syncRekeningTerbaru() {
+        try {
+          const res = await fetch('/api/rekening');
+          if (!res.ok) return;
+          const list = await res.json();
+          if (Array.isArray(list) && list.length > 0) {
+            renderRekeningList(list);
+          }
+        } catch (_) {}
+      }
+
+      if (atmListEl) {
+        atmListEl.addEventListener('click', async (event) => {
+          const copyBtn = event.target.closest('[data-copy-rekening]');
+          if (!copyBtn) return;
+          const nomor = copyBtn.dataset.copyRekening || '';
+          try {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+              await navigator.clipboard.writeText(nomor);
+            }
+            if (typeof window.showNusantaraToast === 'function') {
+              window.showNusantaraToast(`Rekening disalin: ${nomor}`);
+            }
+          } catch (_) {
+            if (typeof window.showNusantaraToast === 'function') {
+              window.showNusantaraToast(`Nomor rekening: ${nomor}`);
+            }
+          }
+        });
+      }
+
       function setPaymentMethod(method) {
         paymentMethod = method === 'Transfer ATM' ? 'Transfer ATM' : 'COD';
         paymentButtons.forEach((btn) => {
@@ -1838,6 +1921,7 @@ const endpoints = [
           btn.setAttribute('aria-checked', String(active));
         });
         atmPanel.hidden = paymentMethod !== 'Transfer ATM';
+        if (paymentMethod === 'Transfer ATM') syncRekeningTerbaru();
         showCartError('');
         syncSubmitButton();
       }
@@ -1954,6 +2038,7 @@ const endpoints = [
         if (cartItems.length > 0) {
           setTimeout(initCartMap, 60);
         }
+        syncRekeningTerbaru();
         btnTutup.focus();
       }
 
@@ -2136,7 +2221,7 @@ const endpoints = [
         }
         const pakaiManual = !Number.isFinite(selectedLat) || !Number.isFinite(selectedLng);
         if (pakaiManual && !/\bmanado\b/i.test(alamat)) {
-          showCartError('Jika belum memilih titik di peta, cantumkan kata "Manado" pada alamat lengkap.');
+          showCartError('Lokasi nya diluar jangkauan wok.');
           inputAlamat.focus();
           return;
         }

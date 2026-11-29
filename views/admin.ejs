@@ -1,6 +1,7 @@
 <%- include('partials/head', { appName, pageTitle: 'Panel Admin - ' + appName }) %>
 
 <%
+const daftarRekening = typeof rekening !== 'undefined' && Array.isArray(rekening) ? rekening : [];
 const countByStatus = {
   Semua: pesanan.length,
   Baru: pesanan.filter((p) => p.status === 'Baru').length,
@@ -220,6 +221,67 @@ const countByStatus = {
             </table>
           </div>
         <% } %>
+      </div>
+    </section>
+
+    <section id="kelola-rekening" class="section-block">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <h2 class="section-title">Kelola Rekening Transfer ATM</h2>
+            <p class="section-subtitle">Rekening yang ditambahkan atau diubah di sini akan otomatis tampil pada pilihan Transfer ATM di pop up pesanan pelanggan.</p>
+          </div>
+          <div class="section-meta">
+            <span class="section-count mono"><%= daftarRekening.length %> rekening</span>
+            <button type="button" id="btn-tambah-rekening" class="btn btn-primary">+ Tambah Rekening</button>
+          </div>
+        </div>
+
+        <% if (daftarRekening.length === 0) { %>
+          <div class="empty-state-box">
+            <p class="empty-state-title">Belum ada rekening ATM tersimpan</p>
+            <p class="empty-state-copy">Tambahkan nomor rekening tujuan transfer agar pelanggan langsung melihat rekening resmi saat memilih pembayaran Transfer ATM.</p>
+            <div class="empty-state-actions">
+              <button type="button" id="btn-tambah-rekening-empty" class="btn btn-primary">Tambah Rekening Pertama</button>
+            </div>
+          </div>
+        <% } else { %>
+          <div class="table-panel">
+            <table class="admin-menu-table">
+              <thead>
+                <tr>
+                  <th scope="col">Nama Bank</th>
+                  <th scope="col">Nomor Rekening</th>
+                  <th scope="col">Atas Nama</th>
+                  <th scope="col">Aksi</th>
+                </tr>
+              </thead>
+              <tbody>
+                <% daftarRekening.forEach(function (rek) { %>
+                  <tr>
+                    <td class="order-dish-cell"><%= rek.nama_bank %></td>
+                    <td class="mono order-total-price"><%= rek.nomor_rekening %></td>
+                    <td><%= rek.atas_nama %></td>
+                    <td>
+                      <div class="dish-actions">
+                        <button type="button" data-edit-rekening
+                          data-id="<%= rek.id_rekening %>"
+                          data-bank="<%= rek.nama_bank %>"
+                          data-nomor="<%= rek.nomor_rekening %>"
+                          data-atas-nama="<%= rek.atas_nama %>"
+                          class="btn btn-secondary btn-sm">Edit</button>
+                        <button type="button" data-hapus-rekening
+                          data-id="<%= rek.id_rekening %>"
+                          data-label="<%= rek.nama_bank %> (<%= rek.nomor_rekening %>)"
+                          class="btn btn-danger-ghost btn-sm">Hapus</button>
+                      </div>
+                    </td>
+                  </tr>
+                <% }); %>
+              </tbody>
+            </table>
+          </div>
+        <% } %>
 
         <div class="admin-logout-row">
           <form action="/admin/logout" method="post" class="nav-auth-form">
@@ -342,6 +404,44 @@ const countByStatus = {
         <div class="modal-actions">
           <button type="button" id="btn-batal" class="btn btn-secondary">Batal</button>
           <button type="submit" id="btn-simpan-produk" class="btn btn-primary">Simpan</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="modal-rekening" class="modal-backdrop" hidden>
+    <div id="modal-rekening-dialog" class="modal-dialog t-modal" role="dialog" aria-modal="true" aria-labelledby="modal-rekening-judul">
+      <div class="modal-head">
+        <h2 id="modal-rekening-judul" class="modal-title">Tambah Rekening ATM</h2>
+        <button type="button" id="btn-tutup-rekening" aria-label="Tutup dialog rekening ATM" class="modal-close-btn">&times;</button>
+      </div>
+
+      <form id="form-rekening" class="modal-form">
+        <input type="hidden" name="id">
+
+        <div>
+          <label for="input-nama-bank" class="field-label">Nama Bank</label>
+          <input id="input-nama-bank" name="nama_bank" required maxlength="60"
+            placeholder="Contoh: Bank BRI, Bank BCA, Bank SulutGo" class="field-input">
+        </div>
+
+        <div>
+          <label for="input-nomor-rekening" class="field-label">Nomor Rekening</label>
+          <input id="input-nomor-rekening" name="nomor_rekening" required maxlength="50"
+            placeholder="Contoh: 1234-5678-9012" class="field-input mono">
+        </div>
+
+        <div>
+          <label for="input-atas-nama" class="field-label">Atas Nama</label>
+          <input id="input-atas-nama" name="atas_nama" required maxlength="100"
+            placeholder="Contoh: Makanan Khas Aseli Manado" class="field-input">
+        </div>
+
+        <p id="rekening-form-error" role="alert" class="alert-error alert-error--flush" hidden></p>
+
+        <div class="modal-actions">
+          <button type="button" id="btn-batal-rekening" class="btn btn-secondary">Batal</button>
+          <button type="submit" id="btn-simpan-rekening" class="btn btn-primary">Simpan Rekening</button>
         </div>
       </form>
     </div>
@@ -695,11 +795,12 @@ const countByStatus = {
 
       const hapusBackdrop = document.getElementById('modal-hapus-produk');
       const hapusDialog = document.getElementById('modal-hapus-dialog');
+      const hapusJudul = document.getElementById('modal-hapus-judul');
       const hapusSubjudul = document.getElementById('hapus-subjudul');
       const btnTutupHapus = document.getElementById('btn-tutup-hapus');
       const btnBatalHapus = document.getElementById('btn-batal-hapus');
       const btnKonfirmasiHapus = document.getElementById('btn-konfirmasi-hapus');
-      let pendingDeleteId = null;
+      let pendingDeleteUrl = null;
       let hapusTrigger = null;
 
       function tutupHapusModal() {
@@ -709,8 +810,20 @@ const countByStatus = {
       document.querySelectorAll('[data-hapus]').forEach((btn) => {
         btn.addEventListener('click', () => {
           hapusTrigger = btn;
-          pendingDeleteId = btn.dataset.id;
+          pendingDeleteUrl = `/api/produk/${btn.dataset.id}`;
+          hapusJudul.textContent = 'Hapus Produk';
           hapusSubjudul.textContent = `Hapus "${btn.dataset.makanan}" dari daftar menu pelanggan?`;
+          openModal(hapusBackdrop, hapusDialog);
+          btnBatalHapus.focus();
+        });
+      });
+
+      document.querySelectorAll('[data-hapus-rekening]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          hapusTrigger = btn;
+          pendingDeleteUrl = `/api/rekening/${btn.dataset.id}`;
+          hapusJudul.textContent = 'Hapus Rekening ATM';
+          hapusSubjudul.textContent = `Hapus rekening "${btn.dataset.label}" dari daftar rekening transfer?`;
           openModal(hapusBackdrop, hapusDialog);
           btnBatalHapus.focus();
         });
@@ -721,16 +834,16 @@ const countByStatus = {
       hapusBackdrop.addEventListener('click', (e) => { if (e.target === hapusBackdrop) tutupHapusModal(); });
 
       btnKonfirmasiHapus.addEventListener('click', async () => {
-        if (!pendingDeleteId) return;
+        if (!pendingDeleteUrl) return;
         btnKonfirmasiHapus.disabled = true;
         btnKonfirmasiHapus.textContent = 'Menghapus...';
         try {
-          const response = await fetch(`/api/produk/${pendingDeleteId}`, {
+          const response = await fetch(pendingDeleteUrl, {
             method: 'DELETE',
             headers: { 'X-CSRF-Token': CSRF_TOKEN },
           });
           if (!response.ok) {
-            showToast('Gagal menghapus produk.');
+            showToast('Gagal menghapus data.');
             return;
           }
           window.location.reload();
@@ -742,10 +855,79 @@ const countByStatus = {
         }
       });
 
+      // 5. Modal CRUD Rekening ATM (#modal-rekening)
+      const rekBackdrop = document.getElementById('modal-rekening');
+      const rekDialog = document.getElementById('modal-rekening-dialog');
+      const formRek = document.getElementById('form-rekening');
+      const judulRek = document.getElementById('modal-rekening-judul');
+      const errorRek = document.getElementById('rekening-form-error');
+      const btnSimpanRek = document.getElementById('btn-simpan-rekening');
+      let rekTrigger = null;
+
+      function bukaRekeningModal(rek, triggerEl) {
+        rekTrigger = triggerEl || document.activeElement;
+        formRek.reset();
+        errorRek.hidden = true;
+        formRek.elements.id.value = rek ? rek.id : '';
+        formRek.elements.nama_bank.value = rek ? rek.bank : '';
+        formRek.elements.nomor_rekening.value = rek ? rek.nomor : '';
+        formRek.elements.atas_nama.value = rek ? rek.atasNama : '';
+        judulRek.textContent = rek ? 'Edit Rekening ATM' : 'Tambah Rekening ATM';
+        openModal(rekBackdrop, rekDialog);
+        formRek.elements.nama_bank.focus();
+      }
+
+      function tutupRekeningModal() {
+        closeModal(rekBackdrop, rekDialog, rekTrigger);
+      }
+
+      ['btn-tambah-rekening', 'btn-tambah-rekening-empty'].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) el.addEventListener('click', () => bukaRekeningModal(null, el));
+      });
+      document.getElementById('btn-tutup-rekening').addEventListener('click', tutupRekeningModal);
+      document.getElementById('btn-batal-rekening').addEventListener('click', tutupRekeningModal);
+      rekBackdrop.addEventListener('click', (e) => { if (e.target === rekBackdrop) tutupRekeningModal(); });
+
+      document.querySelectorAll('[data-edit-rekening]').forEach((btn) => {
+        btn.addEventListener('click', () => bukaRekeningModal(btn.dataset, btn));
+      });
+
+      formRek.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        errorRek.hidden = true;
+        btnSimpanRek.disabled = true;
+        btnSimpanRek.textContent = 'Menyimpan...';
+        const data = Object.fromEntries(new FormData(formRek));
+        const id = data.id;
+        delete data.id;
+        try {
+          const response = await fetch(id ? `/api/rekening/${id}` : '/api/rekening', {
+            method: id ? 'PUT' : 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': CSRF_TOKEN },
+            body: JSON.stringify(data),
+          });
+          const hasil = await response.json();
+          if (!response.ok) {
+            errorRek.textContent = hasil.message || 'Gagal menyimpan rekening.';
+            errorRek.hidden = false;
+            return;
+          }
+          window.location.reload();
+        } catch (_) {
+          errorRek.textContent = 'Tidak bisa menghubungi server.';
+          errorRek.hidden = false;
+        } finally {
+          btnSimpanRek.disabled = false;
+          btnSimpanRek.textContent = 'Simpan Rekening';
+        }
+      });
+
       document.addEventListener('keydown', (event) => {
         if (event.key !== 'Escape') return;
         if (!tolakBackdrop.hidden) tutupTolakModal();
         else if (!buktiBackdrop.hidden) tutupBuktiModal();
+        else if (!rekBackdrop.hidden) tutupRekeningModal();
         else if (!produkBackdrop.hidden) tutupProdukModal();
         else if (!hapusBackdrop.hidden) tutupHapusModal();
       });
