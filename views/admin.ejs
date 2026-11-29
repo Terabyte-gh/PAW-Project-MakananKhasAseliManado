@@ -1,0 +1,755 @@
+<%- include('partials/head', { appName, pageTitle: 'Panel Admin - ' + appName }) %>
+
+<%
+const countByStatus = {
+  Semua: pesanan.length,
+  Baru: pesanan.filter((p) => p.status === 'Baru').length,
+  Diproses: pesanan.filter((p) => p.status === 'Diproses').length,
+  Selesai: pesanan.filter((p) => p.status === 'Selesai').length,
+  Ditolak: pesanan.filter((p) => p.status === 'Ditolak').length,
+};
+%>
+
+  <main id="konten-utama">
+    <section id="daftar-pesanan" class="section-block section-block--first">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <h1 class="section-title">Daftar Pesanan Masuk</h1>
+            <p class="section-subtitle">Pesanan terbaru berada di atas. Klik Lihat Bukti untuk memeriksa struk Transfer ATM, atau klik Tolak bila bukti pembayaran tidak valid.</p>
+          </div>
+          <div class="section-meta">
+            <span class="section-count mono"><%= pesanan.length %> pesanan</span>
+          </div>
+        </div>
+
+        <% if (pesanan.length === 0) { %>
+          <div class="empty-state-box">
+            <p class="empty-state-title">Belum ada pesanan masuk</p>
+            <p class="empty-state-copy">Pesanan pelanggan dari keranjang online maupun asisten chat akan langsung muncul di halaman ini.</p>
+          </div>
+        <% } else { %>
+          <div class="admin-filter-row" role="tablist" aria-label="Filter status pesanan">
+            <% ['Semua', 'Baru', 'Diproses', 'Selesai', 'Ditolak'].forEach(function (st) { %>
+              <button type="button"
+                class="admin-filter-btn <%= st === 'Semua' ? 'is-active' : '' %>"
+                data-filter-status="<%= st %>"
+                role="tab"
+                aria-selected="<%= st === 'Semua' ? 'true' : 'false' %>">
+                <span><%= st %></span>
+                <span class="admin-filter-count mono">(<%= countByStatus[st] %>)</span>
+              </button>
+            <% }); %>
+          </div>
+
+          <div class="table-panel">
+            <table class="order-table">
+              <thead>
+                <tr>
+                  <th scope="col">Kode dan Pelanggan</th>
+                  <th scope="col">Menu dan Catatan</th>
+                  <th scope="col">Porsi</th>
+                  <th scope="col">Pembayaran dan Bukti</th>
+                  <th scope="col">Tanggal dan Alamat</th>
+                  <th scope="col">Tindakan Status</th>
+                </tr>
+              </thead>
+              <tbody id="admin-orders-tbody">
+                <% pesanan.forEach(function (item) { %>
+                  <tr data-order-row data-status="<%= item.status %>">
+                    <td>
+                      <div class="order-code-row">
+                        <span class="mono order-code"><%= item.kode_pesanan %></span>
+                        <% if (item.status === 'Baru') { %>
+                          <span class="chip chip-terracotta">Baru</span>
+                        <% } else if (item.status === 'Selesai') { %>
+                          <span class="chip chip-herb">Selesai</span>
+                        <% } else if (item.status === 'Ditolak') { %>
+                          <span class="chip chip-danger">Ditolak</span>
+                        <% } else { %>
+                          <span class="chip chip-neutral"><%= item.status %></span>
+                        <% } %>
+                      </div>
+                      <div class="order-customer-name"><%= item.nama_pelanggan %></div>
+                      <% if (item.status === 'Ditolak' && item.alasan_penolakan) { %>
+                        <div class="order-reject-reason">Alasan: <%= item.alasan_penolakan %></div>
+                      <% } %>
+                    </td>
+                    <td class="order-dish-cell">
+                      <div><%= item.makanan %></div>
+                      <% if (item.catatan) { %>
+                        <div class="order-note-text">Catatan: <%= item.catatan %></div>
+                      <% } %>
+                    </td>
+                    <td class="mono"><%= item.jumlah_porsi %></td>
+                    <td>
+                      <div class="order-payment-cell">
+                        <span class="mono order-total-price"><%= formatRupiah(item.total_harga || 0) %></span>
+                        <% if (item.metode_pembayaran === 'Transfer ATM') { %>
+                          <span class="chip chip-terracotta">Transfer ATM</span>
+                        <% } else { %>
+                          <span class="chip chip-neutral"><%= item.metode_pembayaran || 'COD' %></span>
+                        <% } %>
+                        <% if (item.bukti_pembayaran) { %>
+                          <button type="button"
+                            class="order-proof-btn"
+                            data-open-proof
+                            data-id="<%= item.id_pesanan %>"
+                            data-kode="<%= item.kode_pesanan %>"
+                            data-nama="<%= item.nama_pelanggan %>"
+                            data-total="<%= formatRupiah(item.total_harga || 0) %>"
+                            data-status="<%= item.status %>"
+                            data-proof-url="<%= item.bukti_pembayaran %>">
+                            Lihat Bukti
+                          </button>
+                        <% } %>
+                      </div>
+                    </td>
+                    <td class="order-address-cell">
+                      <div class="mono"><%= new Date(item.tanggal_acara).toLocaleDateString('id-ID') %></div>
+                      <div class="order-note-text"><%= item.alamat %></div>
+                      <% if (item.latitude != null && item.longitude != null) { %>
+                        <a class="order-map-link" target="_blank" rel="noopener noreferrer"
+                          href="https://www.openstreetmap.org/?mlat=<%= item.latitude %>&mlon=<%= item.longitude %>#map=17/<%= item.latitude %>/<%= item.longitude %>">
+                          Lihat titik di peta
+                        </a>
+                      <% } %>
+                    </td>
+                    <td>
+                      <div class="order-action-stack">
+                        <form data-form-status data-id="<%= item.id_pesanan %>" class="status-form">
+                          <label class="sr-only" for="status-<%= item.id_pesanan %>">Status pesanan <%= item.kode_pesanan %></label>
+                          <select id="status-<%= item.id_pesanan %>" name="status" class="field-select">
+                            <% ['Baru', 'Diproses', 'Selesai', 'Ditolak'].forEach(function (status) { %>
+                              <option value="<%= status %>" <%= item.status === status ? 'selected' : '' %>><%= status %></option>
+                            <% }); %>
+                          </select>
+                          <button type="submit" class="btn btn-primary btn-sm">Simpan</button>
+                        </form>
+                        <% if (item.status !== 'Ditolak') { %>
+                          <button type="button"
+                            class="btn btn-danger-ghost btn-sm order-reject-btn"
+                            data-open-reject
+                            data-id="<%= item.id_pesanan %>"
+                            data-kode="<%= item.kode_pesanan %>"
+                            data-nama="<%= item.nama_pelanggan %>">
+                            Tolak
+                          </button>
+                        <% } %>
+                      </div>
+                    </td>
+                  </tr>
+                <% }); %>
+              </tbody>
+            </table>
+          </div>
+
+          <div id="order-empty-filter" class="empty-state-box order-empty-filter" hidden>
+            <p class="empty-state-title">Tidak ada pesanan dengan status ini</p>
+            <p class="empty-state-copy">Pilih tab status lain untuk melihat daftar pesanan yang tersedia.</p>
+          </div>
+        <% } %>
+        <p id="hasil-update-status" aria-live="polite" class="order-status-feedback"></p>
+      </div>
+    </section>
+
+    <section id="kelola-menu" class="section-block section-block--sand">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <h2 class="section-title">Kelola Katalog Menu</h2>
+            <p class="section-subtitle">Tambah, perbarui harga atau stok, dan hapus hidangan yang tampil di halaman pelanggan.</p>
+          </div>
+          <div class="section-meta">
+            <span class="section-count mono"><%= produk.length %> hidangan</span>
+            <button type="button" id="btn-tambah-menu" class="btn btn-primary">+ Tambah Produk</button>
+          </div>
+        </div>
+
+        <% if (produk.length === 0) { %>
+          <div class="empty-state-box">
+            <p class="empty-state-title">Belum ada hidangan di daftar menu</p>
+            <p class="empty-state-copy">Tambahkan menu pertama agar tampil di katalog pelanggan.</p>
+            <div class="empty-state-actions">
+              <button type="button" id="btn-tambah-empty" class="btn btn-primary">Tambah Menu Pertama</button>
+            </div>
+          </div>
+        <% } else { %>
+          <div class="table-panel">
+            <table class="admin-menu-table">
+              <thead>
+                <tr>
+                  <th scope="col">Nama Hidangan</th>
+                  <th scope="col">Deskripsi</th>
+                  <th scope="col">Harga</th>
+                  <th scope="col">Stok</th>
+                  <th scope="col">Aksi</th>
+                </tr>
+              </thead>
+              <tbody>
+                <% produk.forEach(function (item) { %>
+                  <tr>
+                    <td class="order-dish-cell"><%= item.makanan %></td>
+                    <td class="admin-menu-desc"><%= item.deskripsi %></td>
+                    <td class="mono order-total-price"><%= formatRupiah(item.harga) %></td>
+                    <td>
+                      <% if (Number(item.stok) > 0) { %>
+                        <span class="chip chip-herb">Stok <%= item.stok %></span>
+                      <% } else { %>
+                        <span class="chip chip-danger">Habis</span>
+                      <% } %>
+                    </td>
+                    <td>
+                      <div class="dish-actions">
+                        <button type="button" data-edit
+                          data-id="<%= item.id_makanan %>"
+                          data-makanan="<%= item.makanan %>"
+                          data-harga="<%= item.harga %>"
+                          data-stok="<%= item.stok %>"
+                          data-deskripsi="<%= item.deskripsi %>"
+                          class="btn btn-secondary btn-sm">Edit</button>
+                        <button type="button" data-hapus
+                          data-id="<%= item.id_makanan %>"
+                          data-makanan="<%= item.makanan %>"
+                          class="btn btn-danger-ghost btn-sm">Hapus</button>
+                      </div>
+                    </td>
+                  </tr>
+                <% }); %>
+              </tbody>
+            </table>
+          </div>
+        <% } %>
+
+        <div class="admin-logout-row">
+          <form action="/admin/logout" method="post" class="nav-auth-form">
+            <button type="submit" class="btn btn-secondary">Logout Admin</button>
+          </form>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="modal-bukti" class="modal-backdrop" hidden>
+    <div id="modal-bukti-dialog" class="modal-dialog modal-dialog--proof t-modal" role="dialog" aria-modal="true" aria-labelledby="modal-bukti-judul">
+      <div class="modal-head">
+        <h2 id="modal-bukti-judul" class="modal-title">Bukti Pembayaran Transfer ATM</h2>
+        <button type="button" id="btn-tutup-bukti" aria-label="Tutup pratinjau bukti pembayaran" class="modal-close-btn">&times;</button>
+      </div>
+
+      <div class="proof-meta-grid">
+        <div>
+          <span class="proof-meta-label">Kode Pesanan</span>
+          <span id="proof-meta-kode" class="proof-meta-val mono">-</span>
+        </div>
+        <div>
+          <span class="proof-meta-label">Pelanggan</span>
+          <span id="proof-meta-nama" class="proof-meta-val">-</span>
+        </div>
+        <div>
+          <span class="proof-meta-label">Total Pembayaran</span>
+          <span id="proof-meta-total" class="proof-meta-val mono">-</span>
+        </div>
+      </div>
+
+      <div class="proof-image-stage">
+        <img id="proof-modal-img"
+          src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"
+          alt="Bukti transfer ATM dari pelanggan"
+          width="480" height="360" class="proof-image-view">
+      </div>
+
+      <a id="proof-open-raw" href="#" target="_blank" rel="noopener noreferrer" class="proof-open-raw">Buka gambar ukuran penuh di tab baru</a>
+
+      <div class="proof-modal-footer">
+        <button type="button" id="btn-bukti-tutup-bawah" class="btn btn-secondary">Tutup</button>
+        <button type="button" id="btn-bukti-tolak" class="btn btn-danger">Tolak Pesanan</button>
+        <button type="button" id="btn-bukti-proses" class="btn btn-herb">Valid, Proses Pesanan</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="modal-tolak" class="modal-backdrop" hidden>
+    <div id="modal-tolak-dialog" class="modal-dialog t-modal" role="dialog" aria-modal="true" aria-labelledby="modal-tolak-judul">
+      <div class="modal-head modal-head--clean">
+        <h2 id="modal-tolak-judul" class="modal-title">Tolak Pesanan</h2>
+        <button type="button" id="btn-tutup-tolak" aria-label="Tutup dialog tolak pesanan" class="modal-close-btn">&times;</button>
+      </div>
+      <p id="tolak-subjudul" class="modal-subtitle">Tentukan alasan penolakan untuk pesanan ini.</p>
+
+      <form id="form-tolak-pesanan" class="modal-form">
+        <input type="hidden" id="tolak-order-id" name="id">
+
+        <div class="reject-quick-list" aria-label="Pilihan alasan penolakan cepat">
+          <button type="button" class="reject-quick-chip" data-reject-preset="Bukti transfer tidak valid atau tidak sesuai.">Bukti transfer tidak valid</button>
+          <button type="button" class="reject-quick-chip" data-reject-preset="Nominal transfer tidak sesuai total pesanan.">Nominal tidak sesuai</button>
+          <button type="button" class="reject-quick-chip" data-reject-preset="Foto bukti transfer buram atau tidak terbaca.">Foto bukti buram</button>
+        </div>
+
+        <div>
+          <label for="tolak-alasan" class="field-label">Alasan penolakan</label>
+          <textarea id="tolak-alasan" name="alasan_penolakan" rows="3" required maxlength="250"
+            placeholder="Tulis alasan penolakan untuk pelanggan" class="field-textarea">Bukti transfer tidak valid atau tidak sesuai.</textarea>
+        </div>
+
+        <p id="tolak-error" role="alert" class="alert-error alert-error--flush" hidden></p>
+
+        <div class="modal-actions modal-actions--split">
+          <button type="button" id="btn-batal-tolak" class="btn btn-secondary">Batal</button>
+          <button type="submit" id="btn-konfirmasi-tolak" class="btn btn-danger">Ya, Tolak Pesanan</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="modal-produk" class="modal-backdrop" hidden>
+    <div id="modal-produk-dialog" class="modal-dialog t-modal" role="dialog" aria-modal="true" aria-labelledby="modal-judul">
+      <div class="modal-head">
+        <h2 id="modal-judul" class="modal-title">Tambah Produk</h2>
+        <button type="button" id="btn-tutup" aria-label="Tutup dialog produk" class="modal-close-btn">&times;</button>
+      </div>
+
+      <form id="form-produk" class="modal-form">
+        <input type="hidden" name="id">
+
+        <div>
+          <label for="input-makanan" class="field-label">Nama makanan</label>
+          <input id="input-makanan" name="makanan" required maxlength="50"
+            placeholder="Contoh: Cakalang Fufu Rica" class="field-input">
+        </div>
+
+        <div class="modal-row-2">
+          <div>
+            <label for="input-harga" class="field-label">Harga (Rp)</label>
+            <input id="input-harga" name="harga" type="number" min="0" required
+              placeholder="25000" class="field-input mono">
+          </div>
+          <div>
+            <label for="input-stok" class="field-label">Stok porsi</label>
+            <input id="input-stok" name="stok" type="number" min="0" required
+              placeholder="20" class="field-input mono">
+          </div>
+        </div>
+
+        <div>
+          <label for="input-deskripsi" class="field-label">Deskripsi</label>
+          <textarea id="input-deskripsi" name="deskripsi" rows="3" required maxlength="256"
+            placeholder="Tulis bahan utama, cita rasa, atau pelengkap sajian." class="field-textarea"></textarea>
+        </div>
+
+        <p id="form-error" role="alert" class="alert-error alert-error--flush" hidden></p>
+
+        <div class="modal-actions">
+          <button type="button" id="btn-batal" class="btn btn-secondary">Batal</button>
+          <button type="submit" id="btn-simpan-produk" class="btn btn-primary">Simpan</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="modal-hapus-produk" class="modal-backdrop" hidden>
+    <div id="modal-hapus-dialog" class="modal-dialog t-modal" role="dialog" aria-modal="true" aria-labelledby="modal-hapus-judul">
+      <div class="modal-head modal-head--clean">
+        <h2 id="modal-hapus-judul" class="modal-title">Hapus Produk</h2>
+        <button type="button" id="btn-tutup-hapus" aria-label="Tutup dialog hapus produk" class="modal-close-btn">&times;</button>
+      </div>
+      <p id="hapus-subjudul" class="modal-subtitle">Produk akan dihapus dari katalog pelanggan.</p>
+      <div class="modal-actions modal-actions--split">
+        <button type="button" id="btn-batal-hapus" class="btn btn-secondary">Batal</button>
+        <button type="button" id="btn-konfirmasi-hapus" class="btn btn-danger">Ya, Hapus</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="app-toast" role="status" aria-live="polite" class="app-toast t-toast"></div>
+
+  <script>
+    (function () {
+      const CSRF_TOKEN = '<%= csrfToken %>';
+      const closeMs = parseFloat(
+        getComputedStyle(document.documentElement).getPropertyValue('--modal-close-dur')
+      ) || 150;
+
+      const mobileToggle = document.getElementById('mobile-nav-toggle');
+      const mobileDrawer = document.getElementById('mobile-nav-drawer');
+      if (mobileToggle && mobileDrawer) {
+        function setDrawer(open) {
+          mobileToggle.setAttribute('aria-expanded', String(open));
+          mobileToggle.setAttribute('aria-label', open ? 'Tutup menu navigasi admin' : 'Buka menu navigasi admin');
+          mobileDrawer.hidden = !open;
+          mobileDrawer.classList.toggle('is-open', open);
+        }
+        mobileToggle.addEventListener('click', () => setDrawer(mobileDrawer.hidden));
+        mobileDrawer.querySelectorAll('a').forEach((link) => {
+          link.addEventListener('click', () => setDrawer(false));
+        });
+        document.addEventListener('keydown', (event) => {
+          if (event.key === 'Escape' && !mobileDrawer.hidden) {
+            setDrawer(false);
+            mobileToggle.focus();
+          }
+        });
+      }
+
+      const toast = document.getElementById('app-toast');
+      let toastTimer = null;
+      function showToast(text) {
+        if (!toast) return;
+        toast.textContent = text;
+        toast.classList.add('is-open');
+        if (toastTimer) clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => toast.classList.remove('is-open'), 2600);
+      }
+
+      function openModal(backdrop, dialog) {
+        backdrop.hidden = false;
+        dialog.classList.remove('is-closing');
+        void dialog.offsetWidth;
+        backdrop.classList.add('is-open');
+        dialog.classList.add('is-open');
+      }
+
+      function closeModal(backdrop, dialog, returnFocusEl) {
+        backdrop.classList.remove('is-open');
+        dialog.classList.remove('is-open');
+        dialog.classList.add('is-closing');
+        setTimeout(() => {
+          dialog.classList.remove('is-closing');
+          backdrop.hidden = true;
+          if (returnFocusEl && typeof returnFocusEl.focus === 'function') returnFocusEl.focus();
+        }, closeMs);
+      }
+
+      // 1. Filter status pesanan
+      const filterBtns = document.querySelectorAll('[data-filter-status]');
+      const orderRows = document.querySelectorAll('[data-order-row]');
+      const emptyFilterBox = document.getElementById('order-empty-filter');
+      filterBtns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const target = btn.dataset.filterStatus;
+          filterBtns.forEach((b) => {
+            const active = b === btn;
+            b.classList.toggle('is-active', active);
+            b.setAttribute('aria-selected', String(active));
+          });
+          let visibleCount = 0;
+          orderRows.forEach((row) => {
+            const show = target === 'Semua' || row.dataset.status === target;
+            row.hidden = !show;
+            if (show) visibleCount += 1;
+          });
+          if (emptyFilterBox) emptyFilterBox.hidden = visibleCount > 0;
+        });
+      });
+
+      // Helper update status API
+      const hasilUpdate = document.getElementById('hasil-update-status');
+      async function patchOrderStatus(id, status, alasanPenolakan) {
+        const response = await fetch(`/api/pesanan/${id}/status`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': CSRF_TOKEN },
+          body: JSON.stringify({ status, alasan_penolakan: alasanPenolakan || '' }),
+        });
+        const result = await response.json();
+        if (!response.ok) {
+          throw new Error(result.message || 'Gagal memperbarui status pesanan.');
+        }
+        return result;
+      }
+
+      document.querySelectorAll('[data-form-status]').forEach((form) => {
+        form.addEventListener('submit', async (event) => {
+          event.preventDefault();
+          const submitBtn = form.querySelector('button[type="submit"]');
+          const status = new FormData(form).get('status');
+          if (status === 'Ditolak') {
+            const row = form.closest('[data-order-row]');
+            const rejectBtn = row ? row.querySelector('[data-open-reject]') : null;
+            if (rejectBtn) {
+              bukaTolakModal(rejectBtn.dataset, submitBtn);
+              return;
+            }
+          }
+          if (submitBtn) {
+            submitBtn.disabled = true;
+            submitBtn.textContent = 'Menyimpan...';
+          }
+          try {
+            await patchOrderStatus(form.dataset.id, status, '');
+            window.location.reload();
+          } catch (err) {
+            if (hasilUpdate) hasilUpdate.textContent = err.message || 'Tidak bisa menghubungi server.';
+            showToast(err.message || 'Gagal memperbarui status.');
+          } finally {
+            if (submitBtn) {
+              submitBtn.disabled = false;
+              submitBtn.textContent = 'Simpan';
+            }
+          }
+        });
+      });
+
+      // 2. Modal Pratinjau Bukti Pembayaran (#modal-bukti)
+      const buktiBackdrop = document.getElementById('modal-bukti');
+      const buktiDialog = document.getElementById('modal-bukti-dialog');
+      const proofKode = document.getElementById('proof-meta-kode');
+      const proofNama = document.getElementById('proof-meta-nama');
+      const proofTotal = document.getElementById('proof-meta-total');
+      const proofImg = document.getElementById('proof-modal-img');
+      const proofRawLink = document.getElementById('proof-open-raw');
+      const btnTutupBukti = document.getElementById('btn-tutup-bukti');
+      const btnTutupBuktiBawah = document.getElementById('btn-bukti-tutup-bawah');
+      const btnBuktiTolak = document.getElementById('btn-bukti-tolak');
+      const btnBuktiProses = document.getElementById('btn-bukti-proses');
+      let currentProofOrder = null;
+      let proofTrigger = null;
+
+      function tutupBuktiModal() {
+        closeModal(buktiBackdrop, buktiDialog, proofTrigger);
+      }
+
+      document.querySelectorAll('[data-open-proof]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          proofTrigger = btn;
+          currentProofOrder = {
+            id: btn.dataset.id,
+            kode: btn.dataset.kode,
+            nama: btn.dataset.nama,
+            total: btn.dataset.total,
+            status: btn.dataset.status,
+          };
+          proofKode.textContent = btn.dataset.kode || '-';
+          proofNama.textContent = btn.dataset.nama || '-';
+          proofTotal.textContent = btn.dataset.total || '-';
+          proofImg.src = btn.dataset.proofUrl || '';
+          proofRawLink.href = btn.dataset.proofUrl || '#';
+          btnBuktiTolak.hidden = currentProofOrder.status === 'Ditolak';
+          btnBuktiProses.hidden = currentProofOrder.status === 'Diproses' || currentProofOrder.status === 'Selesai';
+          openModal(buktiBackdrop, buktiDialog);
+          btnTutupBukti.focus();
+        });
+      });
+
+      btnTutupBukti.addEventListener('click', tutupBuktiModal);
+      btnTutupBuktiBawah.addEventListener('click', tutupBuktiModal);
+      buktiBackdrop.addEventListener('click', (e) => { if (e.target === buktiBackdrop) tutupBuktiModal(); });
+
+      btnBuktiProses.addEventListener('click', async () => {
+        if (!currentProofOrder) return;
+        btnBuktiProses.disabled = true;
+        btnBuktiProses.textContent = 'Memproses...';
+        try {
+          await patchOrderStatus(currentProofOrder.id, 'Diproses', '');
+          window.location.reload();
+        } catch (err) {
+          showToast(err.message || 'Gagal memperbarui status.');
+          btnBuktiProses.disabled = false;
+          btnBuktiProses.textContent = 'Valid, Proses Pesanan';
+        }
+      });
+
+      btnBuktiTolak.addEventListener('click', () => {
+        if (!currentProofOrder) return;
+        const targetOrder = currentProofOrder;
+        buktiBackdrop.classList.remove('is-open');
+        buktiDialog.classList.remove('is-open');
+        buktiBackdrop.hidden = true;
+        bukaTolakModal(targetOrder, proofTrigger);
+      });
+
+      // 3. Modal Tolak Pesanan (#modal-tolak)
+      const tolakBackdrop = document.getElementById('modal-tolak');
+      const tolakDialog = document.getElementById('modal-tolak-dialog');
+      const formTolak = document.getElementById('form-tolak-pesanan');
+      const tolakOrderId = document.getElementById('tolak-order-id');
+      const tolakSubjudul = document.getElementById('tolak-subjudul');
+      const tolakAlasan = document.getElementById('tolak-alasan');
+      const tolakError = document.getElementById('tolak-error');
+      const btnTutupTolak = document.getElementById('btn-tutup-tolak');
+      const btnBatalTolak = document.getElementById('btn-batal-tolak');
+      const btnKonfirmasiTolak = document.getElementById('btn-konfirmasi-tolak');
+      let tolakTrigger = null;
+
+      function bukaTolakModal(orderData, triggerEl) {
+        tolakTrigger = triggerEl || document.activeElement;
+        tolakOrderId.value = orderData.id || '';
+        tolakSubjudul.textContent = `Tolak pesanan ${orderData.kode || ''} atas nama ${orderData.nama || ''}. Pelanggan akan melihat status Ditolak beserta alasannya.`;
+        tolakAlasan.value = 'Bukti transfer tidak valid atau tidak sesuai.';
+        tolakError.hidden = true;
+        openModal(tolakBackdrop, tolakDialog);
+        tolakAlasan.focus();
+      }
+
+      function tutupTolakModal() {
+        closeModal(tolakBackdrop, tolakDialog, tolakTrigger);
+      }
+
+      document.querySelectorAll('[data-open-reject]').forEach((btn) => {
+        btn.addEventListener('click', () => bukaTolakModal(btn.dataset, btn));
+      });
+
+      document.querySelectorAll('[data-reject-preset]').forEach((chip) => {
+        chip.addEventListener('click', () => {
+          tolakAlasan.value = chip.dataset.rejectPreset;
+          tolakAlasan.focus();
+        });
+      });
+
+      btnTutupTolak.addEventListener('click', tutupTolakModal);
+      btnBatalTolak.addEventListener('click', tutupTolakModal);
+      tolakBackdrop.addEventListener('click', (e) => { if (e.target === tolakBackdrop) tutupTolakModal(); });
+
+      formTolak.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        tolakError.hidden = true;
+        const id = tolakOrderId.value;
+        const alasan = String(tolakAlasan.value || '').trim();
+        if (!alasan) {
+          tolakError.textContent = 'Alasan penolakan wajib diisi.';
+          tolakError.hidden = false;
+          tolakAlasan.focus();
+          return;
+        }
+        btnKonfirmasiTolak.disabled = true;
+        btnKonfirmasiTolak.textContent = 'Menolak...';
+        try {
+          await patchOrderStatus(id, 'Ditolak', alasan);
+          window.location.reload();
+        } catch (err) {
+          tolakError.textContent = err.message || 'Gagal menolak pesanan.';
+          tolakError.hidden = false;
+        } finally {
+          btnKonfirmasiTolak.disabled = false;
+          btnKonfirmasiTolak.textContent = 'Ya, Tolak Pesanan';
+        }
+      });
+
+      // 4. Modal CRUD Produk (#modal-produk) & Konfirmasi Hapus (#modal-hapus-produk)
+      const produkBackdrop = document.getElementById('modal-produk');
+      const produkDialog = document.getElementById('modal-produk-dialog');
+      const formProduk = document.getElementById('form-produk');
+      const judulProduk = document.getElementById('modal-judul');
+      const errorProduk = document.getElementById('form-error');
+      const btnSimpanProduk = document.getElementById('btn-simpan-produk');
+      let produkTrigger = null;
+
+      function bukaProdukModal(produk, triggerEl) {
+        produkTrigger = triggerEl || document.activeElement;
+        formProduk.reset();
+        errorProduk.hidden = true;
+        formProduk.elements.id.value = produk ? produk.id : '';
+        formProduk.elements.makanan.value = produk ? produk.makanan : '';
+        formProduk.elements.harga.value = produk ? produk.harga : '';
+        formProduk.elements.stok.value = produk ? produk.stok : '';
+        formProduk.elements.deskripsi.value = produk ? produk.deskripsi : '';
+        judulProduk.textContent = produk ? 'Edit Produk' : 'Tambah Produk';
+        openModal(produkBackdrop, produkDialog);
+        formProduk.elements.makanan.focus();
+      }
+
+      function tutupProdukModal() {
+        closeModal(produkBackdrop, produkDialog, produkTrigger);
+      }
+
+      ['btn-tambah', 'btn-tambah-menu', 'btn-tambah-empty'].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) el.addEventListener('click', () => bukaProdukModal(null, el));
+      });
+      document.getElementById('btn-tutup').addEventListener('click', tutupProdukModal);
+      document.getElementById('btn-batal').addEventListener('click', tutupProdukModal);
+      produkBackdrop.addEventListener('click', (e) => { if (e.target === produkBackdrop) tutupProdukModal(); });
+
+      document.querySelectorAll('[data-edit]').forEach((btn) => {
+        btn.addEventListener('click', () => bukaProdukModal(btn.dataset, btn));
+      });
+
+      formProduk.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        errorProduk.hidden = true;
+        btnSimpanProduk.disabled = true;
+        btnSimpanProduk.textContent = 'Menyimpan...';
+        const data = Object.fromEntries(new FormData(formProduk));
+        const id = data.id;
+        delete data.id;
+        try {
+          const response = await fetch(id ? `/api/produk/${id}` : '/api/produk', {
+            method: id ? 'PUT' : 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': CSRF_TOKEN },
+            body: JSON.stringify(data),
+          });
+          const hasil = await response.json();
+          if (!response.ok) {
+            errorProduk.textContent = hasil.message || 'Gagal menyimpan produk.';
+            errorProduk.hidden = false;
+            return;
+          }
+          window.location.reload();
+        } catch (_) {
+          errorProduk.textContent = 'Tidak bisa menghubungi server.';
+          errorProduk.hidden = false;
+        } finally {
+          btnSimpanProduk.disabled = false;
+          btnSimpanProduk.textContent = 'Simpan';
+        }
+      });
+
+      const hapusBackdrop = document.getElementById('modal-hapus-produk');
+      const hapusDialog = document.getElementById('modal-hapus-dialog');
+      const hapusSubjudul = document.getElementById('hapus-subjudul');
+      const btnTutupHapus = document.getElementById('btn-tutup-hapus');
+      const btnBatalHapus = document.getElementById('btn-batal-hapus');
+      const btnKonfirmasiHapus = document.getElementById('btn-konfirmasi-hapus');
+      let pendingDeleteId = null;
+      let hapusTrigger = null;
+
+      function tutupHapusModal() {
+        closeModal(hapusBackdrop, hapusDialog, hapusTrigger);
+      }
+
+      document.querySelectorAll('[data-hapus]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          hapusTrigger = btn;
+          pendingDeleteId = btn.dataset.id;
+          hapusSubjudul.textContent = `Hapus "${btn.dataset.makanan}" dari daftar menu pelanggan?`;
+          openModal(hapusBackdrop, hapusDialog);
+          btnBatalHapus.focus();
+        });
+      });
+
+      btnTutupHapus.addEventListener('click', tutupHapusModal);
+      btnBatalHapus.addEventListener('click', tutupHapusModal);
+      hapusBackdrop.addEventListener('click', (e) => { if (e.target === hapusBackdrop) tutupHapusModal(); });
+
+      btnKonfirmasiHapus.addEventListener('click', async () => {
+        if (!pendingDeleteId) return;
+        btnKonfirmasiHapus.disabled = true;
+        btnKonfirmasiHapus.textContent = 'Menghapus...';
+        try {
+          const response = await fetch(`/api/produk/${pendingDeleteId}`, {
+            method: 'DELETE',
+            headers: { 'X-CSRF-Token': CSRF_TOKEN },
+          });
+          if (!response.ok) {
+            showToast('Gagal menghapus produk.');
+            return;
+          }
+          window.location.reload();
+        } catch (_) {
+          showToast('Tidak bisa menghubungi server.');
+        } finally {
+          btnKonfirmasiHapus.disabled = false;
+          btnKonfirmasiHapus.textContent = 'Ya, Hapus';
+        }
+      });
+
+      document.addEventListener('keydown', (event) => {
+        if (event.key !== 'Escape') return;
+        if (!tolakBackdrop.hidden) tutupTolakModal();
+        else if (!buktiBackdrop.hidden) tutupBuktiModal();
+        else if (!produkBackdrop.hidden) tutupProdukModal();
+        else if (!hapusBackdrop.hidden) tutupHapusModal();
+      });
+    })();
+  </script>
+
+<%- include('partials/footer', { appName, hideFooterNav: true }) %>

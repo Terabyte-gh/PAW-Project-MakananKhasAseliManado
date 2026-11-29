@@ -12,28 +12,35 @@
   <main id="konten-utama" class="login-stage">
     <div class="container">
       <div class="login-shell">
-        <h1 class="section-title">Login Admin</h1>
-        <p class="section-subtitle">Masuk untuk mengelola katalog hidangan dan memantau pesanan yang masuk.</p>
-
-        <% if (loginError) { %>
-          <p role="alert" class="alert-error"><%= loginError %></p>
-        <% } %>
-
-        <form action="/admin/login" method="post" class="login-card">
-          <div>
-            <label for="username" class="field-label">Username</label>
-            <input id="username" name="username" autocomplete="username" required maxlength="100"
-              placeholder="Masukkan username admin"
-              class="field-input <%= loginError ? 'is-error t-input is-shaking' : '' %>">
+        <div class="login-card">
+          <div class="login-card-header">
+            <h1 class="modal-title modal-title--login">Login Admin</h1>
+            <p class="modal-subtitle">Masuk untuk mengelola katalog hidangan dan memantau pesanan.</p>
           </div>
-          <div>
-            <label for="password" class="field-label">Password</label>
-            <input id="password" name="password" type="password" autocomplete="current-password" required
-              placeholder="Masukkan password admin"
-              class="field-input <%= loginError ? 'is-error t-input is-shaking' : '' %>">
-          </div>
-          <button type="submit" class="btn btn-primary" style="width:100%;">Masuk ke Dapur Admin</button>
-        </form>
+
+          <% if (loginError) { %>
+            <p role="alert" class="alert-error alert-error--flush"><%= loginError %></p>
+          <% } %>
+
+          <form action="/admin/login" method="post" class="modal-form">
+            <div>
+              <label for="username" class="field-label">Username</label>
+              <input id="username" name="username" autocomplete="username" required maxlength="100"
+                placeholder="Masukkan username admin"
+                class="field-input t-input <%= loginError ? 'is-error is-shaking' : '' %>">
+            </div>
+            <div>
+              <label for="password" class="field-label">Password</label>
+              <input id="password" name="password" type="password" autocomplete="current-password" required
+                placeholder="Masukkan password admin"
+                class="field-input t-input <%= loginError ? 'is-error is-shaking' : '' %>">
+            </div>
+            <div class="modal-actions modal-actions--split">
+              <a href="/" class="btn btn-secondary">Batal</a>
+              <button type="submit" class="btn btn-primary">Masuk Dapur Admin</button>
+            </div>
+          </form>
+        </div>
       </div>
     </div>
   </main>

@@ -24,10 +24,15 @@ const featuredPhoto = featuredDish ? (cariFotoProduk(featuredDish.makanan) || ga
 const heroPhoto = featuredPhoto.src === galeri[1].src ? galeri[0] : galeri[1];
 const sisaProduk = produk.length > 1 ? produk.slice(1) : [];
 
+const infoRekening = typeof bankTransfer !== 'undefined' && bankTransfer
+  ? bankTransfer
+  : { bankName: 'Bank BRI / BCA', accountNumber: '[Nomor Rekening Toko]', accountHolder: appName };
+
 const endpoints = [
   { method: 'GET', path: '/api/status', href: '/api/status', desc: 'Status kesehatan server' },
   { method: 'GET', path: '/api/produk', href: '/api/produk', desc: 'Daftar seluruh hidangan' },
   { method: 'GET', path: '/api/produk/:id', href: '/api/produk/1', desc: 'Detail hidangan (contoh ID 1)' },
+  { method: 'POST', path: '/api/pesanan', href: null, desc: 'Buat pesanan baru (COD / Transfer ATM)' },
   { method: 'GET', path: '/api/pesanan/status/:kode', href: null, desc: 'Lacak status kode pesanan' },
   { method: 'POST', path: '/api/produk', href: null, desc: 'Tambah menu baru (admin)' },
   { method: 'PUT', path: '/api/produk/:id', href: null, desc: 'Perbarui data menu (admin)' },
@@ -44,22 +49,32 @@ const endpoints = [
         <a href="#galeri" class="nav-link">Galeri</a>
         <a href="#cek-pesanan" class="nav-link">Cek Pesanan</a>
         <a href="#api" class="nav-link">API</a>
+        <button type="button" class="nav-cart-btn" data-open-cart aria-label="Buka keranjang pesanan">
+          <span>Keranjang</span>
+          <span class="cart-count-badge mono" data-cart-badge>0</span>
+        </button>
         <% if (isAdmin) { %>
-          <a href="#daftar-pesanan" class="nav-link">Pesanan Masuk</a>
-          <form action="/admin/logout" method="post" style="margin:0;">
+          <a href="/admin" class="nav-link">Panel Admin</a>
+          <form action="/admin/logout" method="post" class="nav-auth-form">
             <button type="submit" class="nav-auth-btn">Logout Admin</button>
           </form>
         <% } else { %>
-          <a href="/admin/login" class="nav-auth-btn">Login Admin</a>
+          <a href="/admin/login" class="nav-auth-btn" data-open-login>Login Admin</a>
         <% } %>
       </div>
 
-      <button type="button" id="mobile-nav-toggle" class="nav-mobile-toggle"
-        aria-expanded="false" aria-controls="mobile-nav-drawer" aria-label="Buka menu navigasi">
-        <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-          <path d="M4 7h16M4 12h16M4 17h16" />
-        </svg>
-      </button>
+      <div class="nav-mobile-actions">
+        <button type="button" class="nav-cart-btn" data-open-cart aria-label="Buka keranjang pesanan">
+          <span>Keranjang</span>
+          <span class="cart-count-badge mono" data-cart-badge>0</span>
+        </button>
+        <button type="button" id="mobile-nav-toggle" class="nav-mobile-toggle"
+          aria-expanded="false" aria-controls="mobile-nav-drawer" aria-label="Buka menu navigasi">
+          <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <path d="M4 7h16M4 12h16M4 17h16" />
+          </svg>
+        </button>
+      </div>
     </nav>
 
     <div id="mobile-nav-drawer" class="nav-mobile-drawer" hidden>
@@ -68,12 +83,12 @@ const endpoints = [
       <a href="#cek-pesanan" class="nav-link">Cek Pesanan</a>
       <a href="#api" class="nav-link">API</a>
       <% if (isAdmin) { %>
-        <a href="#daftar-pesanan" class="nav-link">Pesanan Masuk</a>
-        <form action="/admin/logout" method="post" style="margin-top:0.35rem;">
+        <a href="/admin" class="nav-link">Panel Admin</a>
+        <form action="/admin/logout" method="post" class="nav-auth-form">
           <button type="submit" class="nav-auth-btn">Logout Admin</button>
         </form>
       <% } else { %>
-        <a href="/admin/login" class="nav-auth-btn" style="margin-top:0.35rem;">Login Admin</a>
+        <a href="/admin/login" class="nav-auth-btn nav-auth-trigger" data-open-login>Login Admin</a>
       <% } %>
     </div>
   </header>
@@ -114,7 +129,7 @@ const endpoints = [
           </div>
         </div>
 
-        <figure class="hero-photo-frame" style="margin:0;">
+        <figure class="hero-photo-frame">
           <div class="hero-photo-viewport">
             <img src="<%= heroPhoto.src %>"
               alt="<%= heroPhoto.alt %>"
@@ -129,98 +144,17 @@ const endpoints = [
       </div>
     </section>
 
-    <% if (isAdmin) { %>
-    <section id="daftar-pesanan" class="section-block">
-      <div class="container">
-        <div class="section-head">
-          <div>
-            <h2 class="section-title">Daftar Pesanan Masuk</h2>
-            <p class="section-subtitle">Pesanan terbaru ditampilkan lebih dahulu untuk segera diproses dapur.</p>
-          </div>
-          <div class="section-meta">
-            <span class="section-count mono"><%= pesanan.length %> pesanan</span>
-          </div>
-        </div>
-
-        <% if (pesanan.length === 0) { %>
-          <div class="empty-state-box">
-            <p class="empty-state-title">Belum ada pesanan masuk</p>
-            <p class="empty-state-copy">Pesanan pelanggan yang dikirim melalui asisten chat akan langsung tercatat di daftar ini.</p>
-          </div>
-        <% } else { %>
-          <div class="table-panel">
-            <table class="order-table">
-              <thead>
-                <tr>
-                  <th scope="col">Kode dan Pelanggan</th>
-                  <th scope="col">Menu</th>
-                  <th scope="col">Porsi</th>
-                  <th scope="col">Tanggal Acara</th>
-                  <th scope="col">Alamat dan Lokasi</th>
-                  <th scope="col">Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                <% pesanan.forEach(function (item) { %>
-                  <tr>
-                    <td>
-                      <div style="display:flex;align-items:center;gap:0.45rem;flex-wrap:wrap;">
-                        <span class="mono" style="font-weight:600;"><%= item.kode_pesanan %></span>
-                        <% if (item.status === 'Baru') { %>
-                          <span class="chip chip-terracotta">Baru</span>
-                        <% } else if (item.status === 'Selesai') { %>
-                          <span class="chip chip-herb">Selesai</span>
-                        <% } else { %>
-                          <span class="chip chip-neutral"><%= item.status %></span>
-                        <% } %>
-                      </div>
-                      <div style="margin-top:0.25rem;color:var(--fg-secondary);"><%= item.nama_pelanggan %></div>
-                    </td>
-                    <td style="font-weight:600;"><%= item.makanan %></td>
-                    <td class="mono"><%= item.jumlah_porsi %></td>
-                    <td class="mono"><%= new Date(item.tanggal_acara).toLocaleDateString('id-ID') %></td>
-                    <td style="max-width:260px;">
-                      <div><%= item.alamat %></div>
-                      <% if (item.latitude != null && item.longitude != null) { %>
-                        <a class="order-map-link" target="_blank" rel="noopener noreferrer"
-                          href="https://www.openstreetmap.org/?mlat=<%= item.latitude %>&mlon=<%= item.longitude %>#map=17/<%= item.latitude %>/<%= item.longitude %>">
-                          Lihat titik di peta
-                        </a>
-                      <% } %>
-                    </td>
-                    <td>
-                      <form data-form-status data-id="<%= item.id_pesanan %>" class="status-form">
-                        <label class="sr-only" for="status-<%= item.id_pesanan %>">Status pesanan <%= item.kode_pesanan %></label>
-                        <select id="status-<%= item.id_pesanan %>" name="status" class="field-select">
-                          <% ['Baru', 'Diproses', 'Selesai'].forEach(function (status) { %>
-                            <option value="<%= status %>" <%= item.status === status ? 'selected' : '' %>><%= status %></option>
-                          <% }); %>
-                        </select>
-                        <button type="submit" class="btn btn-primary btn-sm">Simpan</button>
-                      </form>
-                    </td>
-                  </tr>
-                <% }); %>
-              </tbody>
-            </table>
-          </div>
-        <% } %>
-        <p id="hasil-update-status" aria-live="polite" style="margin-top:0.75rem;font-size:0.875rem;color:var(--fg-secondary);"></p>
-      </div>
-    </section>
-    <% } %>
-
     <section id="produk" class="section-block">
       <div class="container">
         <div class="section-head">
           <div>
             <h2 class="section-title">Menu Dapur Manado</h2>
-            <p class="section-subtitle">Pilih hidangan langsung dari buku menu kami, lalu tentukan jumlah porsi serta alamat pengantaran lewat chat.</p>
+            <p class="section-subtitle">Pilih hidangan langsung dari buku menu ke keranjang pesanan online, atau pesan lewat asisten chat.</p>
           </div>
           <div class="section-meta">
             <span class="section-count mono"><%= produk.length %> hidangan</span>
             <% if (isAdmin) { %>
-              <button type="button" id="btn-tambah" class="btn btn-primary">Tambah Produk</button>
+              <a href="/admin#kelola-menu" class="btn btn-secondary btn-sm">Kelola di Panel Admin</a>
             <% } %>
           </div>
         </div>
@@ -228,13 +162,9 @@ const endpoints = [
         <% if (produk.length === 0) { %>
           <div class="empty-state-box">
             <p class="empty-state-title">Belum ada hidangan di daftar menu</p>
-            <p class="empty-state-copy">Data katalog makanan sedang kosong. Tambahkan menu baru dari akun admin atau cek kembali beberapa saat lagi.</p>
+            <p class="empty-state-copy">Data katalog makanan sedang kosong. Cek kembali beberapa saat lagi atau hubungi dapur lewat chat.</p>
             <div class="empty-state-actions">
-              <% if (isAdmin) { %>
-                <button type="button" id="btn-tambah-empty" class="btn btn-primary">Tambah Menu Pertama</button>
-              <% } else { %>
-                <button type="button" id="btn-chat-empty" class="btn btn-secondary">Tanya Lewat Chat</button>
-              <% } %>
+              <button type="button" id="btn-chat-empty" class="btn btn-secondary">Tanya Lewat Chat</button>
             </div>
           </div>
         <% } else { %>
@@ -265,23 +195,15 @@ const endpoints = [
                 <div class="featured-footer">
                   <p class="price-tag price-tag--lg"><%= formatRupiah(featuredDish.harga) %></p>
                   <div class="dish-actions">
-                    <% if (!isAdmin) { %>
+                    <% if (Number(featuredDish.stok) > 0) { %>
                       <button type="button"
                         data-order-product="<%= featuredDish.id_makanan %>"
                         data-order-name="<%= featuredDish.makanan %>"
-                        class="btn btn-primary">Pesan Hidangan Ini</button>
+                        data-order-price="<%= featuredDish.harga %>"
+                        data-order-stock="<%= featuredDish.stok %>"
+                        class="btn btn-primary">+ Pesan Hidangan Ini</button>
                     <% } else { %>
-                      <button type="button" data-edit
-                        data-id="<%= featuredDish.id_makanan %>"
-                        data-makanan="<%= featuredDish.makanan %>"
-                        data-harga="<%= featuredDish.harga %>"
-                        data-stok="<%= featuredDish.stok %>"
-                        data-deskripsi="<%= featuredDish.deskripsi %>"
-                        class="btn btn-secondary btn-sm">Edit</button>
-                      <button type="button" data-hapus
-                        data-id="<%= featuredDish.id_makanan %>"
-                        data-makanan="<%= featuredDish.makanan %>"
-                        class="btn btn-danger-ghost btn-sm">Hapus</button>
+                      <button type="button" class="btn btn-secondary" disabled>Stok Habis</button>
                     <% } %>
                   </div>
                 </div>
@@ -314,23 +236,15 @@ const endpoints = [
                     <div class="menu-row-bottom">
                       <p class="price-tag price-tag--md"><%= formatRupiah(item.harga) %></p>
                       <div class="dish-actions">
-                        <% if (!isAdmin) { %>
+                        <% if (Number(item.stok) > 0) { %>
                           <button type="button"
                             data-order-product="<%= item.id_makanan %>"
                             data-order-name="<%= item.makanan %>"
-                            class="btn btn-primary btn-sm">Pesan</button>
+                            data-order-price="<%= item.harga %>"
+                            data-order-stock="<%= item.stok %>"
+                            class="btn btn-primary btn-sm">+ Pesan</button>
                         <% } else { %>
-                          <button type="button" data-edit
-                            data-id="<%= item.id_makanan %>"
-                            data-makanan="<%= item.makanan %>"
-                            data-harga="<%= item.harga %>"
-                            data-stok="<%= item.stok %>"
-                            data-deskripsi="<%= item.deskripsi %>"
-                            class="btn btn-ghost btn-sm">Edit</button>
-                          <button type="button" data-hapus
-                            data-id="<%= item.id_makanan %>"
-                            data-makanan="<%= item.makanan %>"
-                            class="btn btn-danger-ghost btn-sm">Hapus</button>
+                          <button type="button" class="btn btn-secondary btn-sm" disabled>Stok Habis</button>
                         <% } %>
                       </div>
                     </div>
@@ -381,8 +295,8 @@ const endpoints = [
     <section class="section-block" aria-label="Pelacakan pesanan dan dokumentasi API">
       <div class="container utility-grid">
         <div id="cek-pesanan" class="panel-card">
-          <h2 class="section-title" style="font-size:1.55rem;">Cek Status Pesanan</h2>
-          <p class="section-subtitle" style="margin-top:0.35rem;">Sudah memesan lewat chat? Masukkan kode pesanan kamu untuk melihat status terbaru dari dapur.</p>
+          <h2 class="section-title panel-title">Cek Status Pesanan</h2>
+          <p class="section-subtitle panel-subtitle">Sudah memesan lewat chat? Masukkan kode pesanan kamu untuk melihat status terbaru dari dapur.</p>
 
           <form id="form-cek-pesanan" novalidate>
             <div class="lookup-form-row">
@@ -394,7 +308,7 @@ const endpoints = [
                 <p id="kode-error-msg" class="t-error-msg">Masukkan kode pesanan terlebih dahulu.</p>
               </div>
               <div class="lookup-submit-col">
-                <button type="submit" id="btn-cek-pesanan" class="btn btn-primary" style="width:100%;">Cek Status</button>
+                <button type="submit" id="btn-cek-pesanan" class="btn btn-primary btn-block">Cek Status</button>
               </div>
             </div>
           </form>
@@ -415,12 +329,12 @@ const endpoints = [
         </div>
 
         <div id="api" class="panel-card">
-          <h2 class="section-title" style="font-size:1.55rem;">Endpoint API</h2>
-          <p class="section-subtitle" style="margin-top:0.35rem;">Daftar jalur REST JSON aktif untuk mengambil data menu, status server, dan pengelolaan katalog.</p>
+          <h2 class="section-title panel-title">Endpoint API</h2>
+          <p class="section-subtitle panel-subtitle">Daftar jalur REST JSON aktif untuk mengambil data menu, status server, dan pengelolaan katalog.</p>
 
           <div class="api-list">
             <% endpoints.forEach(function (ep) {
-              const badgeClass = ep.method === 'GET' ? 'http-get' : (ep.method === 'DELETE' ? 'http-delete' : 'http-post');
+              const badgeClass = ep.method === 'GET' ? 'http-get' : (ep.method === 'DELETE' ? 'http-delete' : (ep.method === 'PUT' ? 'http-put' : 'http-post'));
             %>
               <div class="api-row">
                 <div class="api-row-left">
@@ -443,52 +357,179 @@ const endpoints = [
     </section>
   </main>
 
-  <% if (isAdmin) { %>
-  <div id="modal-produk" class="modal-backdrop" hidden>
-    <div id="modal-produk-dialog" class="modal-dialog t-modal" role="dialog" aria-modal="true" aria-labelledby="modal-judul">
-      <div class="modal-head">
-        <h2 id="modal-judul" class="modal-title">Tambah Produk</h2>
-        <button type="button" id="btn-tutup" aria-label="Tutup dialog produk" class="modal-close-btn">&times;</button>
+  <% if (!isAdmin) { %>
+  <div id="modal-login" class="modal-backdrop" hidden>
+    <div id="modal-login-dialog" class="modal-dialog modal-dialog--login t-modal" role="dialog" aria-modal="true" aria-labelledby="modal-login-judul">
+      <div class="modal-head modal-head--clean">
+        <h2 id="modal-login-judul" class="modal-title modal-title--login">Login Admin</h2>
+        <button type="button" id="btn-tutup-login" aria-label="Tutup dialog login admin" class="modal-close-btn">&times;</button>
       </div>
+      <p class="modal-subtitle">Masuk untuk mengelola katalog hidangan dan memantau pesanan.</p>
 
-      <form id="form-produk" class="modal-form">
-        <input type="hidden" name="id">
-
+      <form id="form-login-admin" action="/admin/login" method="post" class="modal-form">
         <div>
-          <label for="input-makanan" class="field-label">Nama makanan</label>
-          <input id="input-makanan" name="makanan" required maxlength="50"
-            placeholder="Contoh: Cakalang Fufu Rica" class="field-input">
+          <label for="login-username" class="field-label">Username</label>
+          <input id="login-username" name="username" autocomplete="username" required maxlength="100"
+            placeholder="Masukkan username admin" class="field-input t-input">
         </div>
-
-        <div class="modal-row-2">
-          <div>
-            <label for="input-harga" class="field-label">Harga (Rp)</label>
-            <input id="input-harga" name="harga" type="number" min="0" required
-              placeholder="25000" class="field-input mono">
-          </div>
-          <div>
-            <label for="input-stok" class="field-label">Stok porsi</label>
-            <input id="input-stok" name="stok" type="number" min="0" required
-              placeholder="20" class="field-input mono">
-          </div>
-        </div>
-
         <div>
-          <label for="input-deskripsi" class="field-label">Deskripsi</label>
-          <textarea id="input-deskripsi" name="deskripsi" rows="3" required maxlength="256"
-            placeholder="Tulis bahan utama, cita rasa, atau pelengkap sajian." class="field-textarea"></textarea>
+          <label for="login-password" class="field-label">Password</label>
+          <input id="login-password" name="password" type="password" autocomplete="current-password" required
+            placeholder="Masukkan password admin" class="field-input t-input">
         </div>
 
-        <p id="form-error" role="alert" class="alert-error" style="margin-top:0;" hidden></p>
+        <p id="login-modal-error" role="alert" class="alert-error alert-error--flush" hidden></p>
 
-        <div class="modal-actions">
-          <button type="button" id="btn-batal" class="btn btn-secondary">Batal</button>
-          <button type="submit" id="btn-simpan-produk" class="btn btn-primary">Simpan</button>
+        <div class="modal-actions modal-actions--split">
+          <button type="button" id="btn-batal-login" class="btn btn-secondary">Batal</button>
+          <button type="submit" id="btn-submit-login" class="btn btn-primary">Masuk Dapur Admin</button>
         </div>
       </form>
     </div>
   </div>
   <% } %>
+
+  <div id="modal-keranjang" class="modal-backdrop" hidden>
+    <div id="modal-keranjang-dialog" class="modal-dialog modal-dialog--cart t-modal" role="dialog" aria-modal="true" aria-labelledby="modal-keranjang-judul"
+      data-catalog="<%= JSON.stringify(produk.map(function (item) { return { id: String(item.id_makanan), nama: item.makanan, harga: Number(item.harga), stok: Number(item.stok) }; })) %>">
+      <div class="cart-modal-head">
+        <div class="cart-head-left">
+          <h2 id="modal-keranjang-judul" class="modal-title">Pesanan Kamu</h2>
+          <span id="cart-modal-count" class="cart-count-badge mono">0</span>
+        </div>
+        <div class="cart-head-actions">
+          <button type="button" id="btn-kosongkan-keranjang" class="cart-clear-btn" hidden>Kosongkan</button>
+          <button type="button" id="btn-tutup-keranjang" aria-label="Tutup pop up keranjang pesanan" class="modal-close-btn">&times;</button>
+        </div>
+      </div>
+
+      <div class="cart-modal-body">
+        <div id="cart-empty-state" class="cart-empty-state">
+          <div class="cart-empty-icon" aria-hidden="true">
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="9" cy="20" r="1.5" />
+              <circle cx="18" cy="20" r="1.5" />
+              <path d="M2.5 4h2.5l2.2 11.2a1.5 1.5 0 0 0 1.5 1.2h9.8a1.5 1.5 0 0 0 1.45-1.15L21.5 7.5H6.2" />
+            </svg>
+          </div>
+          <h3 class="cart-empty-title">Keranjang masih kosong</h3>
+          <p class="cart-empty-copy">Pilih menu dari daftar hidangan untuk mulai memesan secara online.</p>
+          <button type="button" id="btn-pilih-menu-kosong" class="btn btn-primary">Lihat Daftar Menu</button>
+        </div>
+
+        <div id="cart-filled-state" hidden>
+          <div id="cart-items-list" class="cart-item-list"></div>
+          <button type="button" id="btn-tambah-menu-lain" class="btn btn-secondary btn-sm cart-add-more-btn">+ Tambah Menu Lain</button>
+
+          <form id="form-keranjang-pesanan" novalidate>
+            <div class="cart-section">
+              <h3 class="cart-section-title">Lokasi Pengantaran Online</h3>
+              <p class="cart-section-hint">Khusus pengantaran wilayah Kota Manado (radius 15 km).</p>
+
+              <div class="cart-grid-2">
+                <div>
+                  <label for="cart-nama" class="field-label">Nama pemesan</label>
+                  <input id="cart-nama" name="nama" autocomplete="name" required maxlength="100"
+                    placeholder="Nama lengkap penerima" class="field-input t-input">
+                </div>
+                <div>
+                  <label for="cart-tanggal" class="field-label">Tanggal pengantaran</label>
+                  <input id="cart-tanggal" name="tanggal_acara" type="date" required class="field-input mono t-input">
+                </div>
+              </div>
+
+              <div class="cart-map-wrap">
+                <div class="cart-map-toolbar">
+                  <span class="field-label">Pilih titik pengantaran di peta (opsional)</span>
+                  <button type="button" id="btn-reset-cart-pin" class="cart-pin-reset-btn" hidden>Hapus titik peta</button>
+                </div>
+                <div id="cart-map-box" class="cart-map-box" aria-label="Peta pilih lokasi pengantaran wilayah Manado"></div>
+                <p id="cart-map-status" class="cart-map-hint">Klik titik di peta area Manado atau isi alamat manual dengan mencantumkan kata Manado.</p>
+              </div>
+
+              <div>
+                <label for="cart-alamat" class="field-label">Alamat lengkap &amp; patokan</label>
+                <textarea id="cart-alamat" name="alamat" rows="2" required maxlength="500"
+                  placeholder="Contoh: Jl. Piere Tendean No. 12, Wenang, Manado (dekat jembatan)" class="field-textarea t-input"></textarea>
+              </div>
+            </div>
+
+            <div class="cart-section">
+              <h3 class="cart-section-title">Metode Pembayaran</h3>
+              <div class="payment-switch" role="radiogroup" aria-label="Pilih metode pembayaran">
+                <button type="button" class="payment-option is-active" data-payment-method="COD" role="radio" aria-checked="true">
+                  <span class="payment-option-title">Cash on Delivery (COD)</span>
+                  <span class="payment-option-sub">Bayar tunai saat tiba</span>
+                </button>
+                <button type="button" class="payment-option" data-payment-method="Transfer ATM" role="radio" aria-checked="false">
+                  <span class="payment-option-title">Transfer ATM</span>
+                  <span class="payment-option-sub">Kirim bukti transfer</span>
+                </button>
+              </div>
+
+              <div id="cart-atm-panel" class="atm-transfer-box" hidden>
+                <div class="atm-bank-card">
+                  <span class="atm-bank-label">Rekening Tujuan Transfer ATM</span>
+                  <span class="atm-bank-account"><%= infoRekening.bankName %> : <span class="mono"><%= infoRekening.accountNumber %></span></span>
+                  <span class="atm-bank-holder">a.n. <%= infoRekening.accountHolder %></span>
+                </div>
+
+                <div class="atm-upload-zone">
+                  <label for="cart-bukti-file" class="field-label">Bukti pembayaran (wajib untuk Transfer ATM)</label>
+                  <input id="cart-bukti-file" name="bukti_file" type="file" accept="image/jpeg,image/png,image/webp" class="atm-file-input">
+                  <button type="button" id="btn-pilih-bukti" class="btn btn-secondary atm-upload-trigger">Pilih Foto Struk / Bukti Transfer</button>
+                  <p class="atm-upload-hint">Unggah foto struk ATM atau tangkapan layar transfer (JPG, PNG, WEBP, maksimal 2 MB) agar tombol pesan aktif.</p>
+
+                  <div id="cart-bukti-preview" class="atm-preview-card" hidden>
+                    <img id="cart-bukti-preview-img"
+                      src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"
+                      alt="Pratinjau bukti pembayaran transfer ATM"
+                      width="64" height="64" class="atm-preview-thumb">
+                    <div class="atm-preview-meta">
+                      <p id="cart-bukti-preview-name" class="atm-preview-name"></p>
+                      <p class="atm-preview-ready">Bukti transfer siap dikirim</p>
+                    </div>
+                    <button type="button" id="btn-hapus-bukti" class="btn btn-danger-ghost btn-sm atm-remove-btn">Hapus</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </form>
+        </div>
+
+        <div id="cart-success-state" class="cart-success-view" hidden>
+          <div class="cart-success-icon-wrap" aria-hidden="true">
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M5 13l4 4L19 7" />
+            </svg>
+          </div>
+          <h3 class="cart-success-title">Pesanan Berhasil Dicatat</h3>
+          <p id="cart-success-meta" class="cart-success-copy">Simpan kode pesanan berikut untuk memantau status dapur.</p>
+          <div class="cart-code-box">
+            <span id="cart-success-code" class="mono cart-code-value">MAN-00000000</span>
+            <button type="button" id="btn-salin-kode-cart" class="btn btn-secondary btn-sm">Salin Kode</button>
+          </div>
+          <div class="modal-actions modal-actions--split cart-success-actions">
+            <button type="button" id="btn-tutup-sukses" class="btn btn-secondary">Tutup</button>
+            <button type="button" id="btn-lacak-pesanan-cart" class="btn btn-primary">Lacak Status Pesanan</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="cart-modal-footer" class="cart-modal-footer" hidden>
+        <div class="cart-summary-row">
+          <span>Jumlah Pesanan</span>
+          <span id="cart-total-porsi" class="mono">0 porsi</span>
+        </div>
+        <div class="cart-summary-total">
+          <span>Total Pembayaran</span>
+          <span id="cart-total-harga" class="price-tag price-tag--lg">Rp 0</span>
+        </div>
+        <p id="cart-error-msg" role="alert" class="alert-error alert-error--flush" hidden></p>
+        <button type="submit" form="form-keranjang-pesanan" id="btn-submit-pesanan" class="btn btn-primary btn-block">Pesan Sekarang</button>
+      </div>
+    </div>
+  </div>
 
   <section id="chatbot-panel" aria-label="Asisten pemesanan makanan Manado" aria-hidden="true"
     data-open="false" class="chat-panel t-panel-slide">
@@ -513,7 +554,7 @@ const endpoints = [
     <form id="chat-form" class="chat-form">
       <label for="chat-input" class="sr-only">Pertanyaan untuk chatbot</label>
       <input id="chat-input" name="message" maxlength="500" required autocomplete="off"
-        placeholder="Tulis pertanyaan atau pesanan..." class="field-input" style="flex:1;min-width:0;">
+        placeholder="Tulis pertanyaan atau pesanan..." class="field-input chat-input-field">
       <button id="chat-send" type="submit" class="btn btn-primary btn-sm">Kirim</button>
     </form>
   </section>
@@ -777,7 +818,7 @@ const endpoints = [
             return;
           }
 
-          window.location.reload();
+          window.location.href = '/admin';
         } catch (_) {
           errorBox.textContent = 'Tidak bisa menghubungi server. Periksa koneksi lalu coba simpan lagi.';
           errorBox.hidden = false;
@@ -912,19 +953,29 @@ const endpoints = [
             const response = await fetch(`/api/pesanan/status/${encodeURIComponent(kode)}`);
             const result = await response.json();
             if (response.ok && result.data) {
-              boxHasil.classList.add('is-found');
+              const ditolak = result.data.status === 'Ditolak';
+              boxHasil.classList.add(ditolak ? 'is-not-found' : 'is-found');
               swapStatusText(`Pesanan ${result.data.kode_pesanan}: ${result.data.status}`);
+              const detailParts = [];
+              if (ditolak && result.data.alasan_penolakan) {
+                detailParts.push(`Alasan: ${result.data.alasan_penolakan}`);
+              }
               if (result.data.dibuat_pada) {
                 const waktu = new Date(result.data.dibuat_pada).toLocaleString('id-ID', {
                   dateStyle: 'medium',
                   timeStyle: 'short',
                 });
-                detailCek.textContent = `Dicatat pada ${waktu}`;
+                detailParts.push(`Dicatat pada ${waktu}`);
+              }
+              if (detailParts.length > 0) {
+                detailCek.textContent = detailParts.join(' | ');
                 detailCek.hidden = false;
               }
-              checkWrap.setAttribute('data-state', 'out');
-              void checkWrap.offsetWidth;
-              checkWrap.setAttribute('data-state', 'in');
+              if (!ditolak) {
+                checkWrap.setAttribute('data-state', 'out');
+                void checkWrap.offsetWidth;
+                checkWrap.setAttribute('data-state', 'in');
+              }
             } else {
               const pesan = result.message || 'Kode pesanan tidak ditemukan.';
               boxHasil.classList.add('is-not-found');
@@ -1328,6 +1379,10 @@ const endpoints = [
 
       document.querySelectorAll('[data-order-product]').forEach((button) => {
         button.addEventListener('click', () => {
+          if (typeof window.tambahKeKeranjangManual === 'function') {
+            window.tambahKeKeranjangManual(button.dataset.orderProduct, button);
+            return;
+          }
           setOpen(true);
           const namaProduk = button.dataset.orderName || 'menu pilihan';
           tambahPesan(`Saya ingin memesan ${namaProduk}.`, true);
@@ -1373,6 +1428,808 @@ const endpoints = [
           messages.scrollTop = messages.scrollHeight;
         }
       });
+    })();
+  </script>
+
+  <script>
+    (function () {
+      const backdrop = document.getElementById('modal-login');
+      const dialog = document.getElementById('modal-login-dialog');
+      const formLogin = document.getElementById('form-login-admin');
+      const inputUser = document.getElementById('login-username');
+      const inputPass = document.getElementById('login-password');
+      const errorBox = document.getElementById('login-modal-error');
+      const btnTutup = document.getElementById('btn-tutup-login');
+      const btnBatal = document.getElementById('btn-batal-login');
+      const btnSubmit = document.getElementById('btn-submit-login');
+      const mobileToggle = document.getElementById('mobile-nav-toggle');
+      const mobileDrawer = document.getElementById('mobile-nav-drawer');
+      if (!backdrop || !dialog || !formLogin) return;
+
+      const cs = getComputedStyle(document.documentElement);
+      const readMs = (name, fb) => {
+        const v = parseFloat(cs.getPropertyValue(name));
+        return Number.isFinite(v) ? v : fb;
+      };
+      const closeMs = readMs('--modal-close-dur', 150);
+      const shakeMs = readMs('--shake-dur-a', 80) * 2 + readMs('--shake-dur-b', 60) * 2;
+      let lastTrigger = null;
+
+      function clearErrorState() {
+        errorBox.hidden = true;
+        errorBox.textContent = '';
+        inputUser.classList.remove('is-error', 'is-shaking');
+        inputPass.classList.remove('is-error', 'is-shaking');
+      }
+
+      function triggerLoginError(message) {
+        errorBox.textContent = message;
+        errorBox.hidden = false;
+        [inputUser, inputPass].forEach((field) => {
+          field.classList.add('is-error');
+          field.classList.remove('is-shaking');
+          void field.offsetWidth;
+          field.classList.add('is-shaking');
+        });
+        setTimeout(() => {
+          inputUser.classList.remove('is-shaking');
+          inputPass.classList.remove('is-shaking');
+        }, shakeMs + 20);
+      }
+
+      function bukaLoginModal(triggerEl) {
+        lastTrigger = triggerEl || document.activeElement;
+        if (mobileToggle && mobileDrawer && !mobileDrawer.hidden) {
+          mobileToggle.setAttribute('aria-expanded', 'false');
+          mobileToggle.setAttribute('aria-label', 'Buka menu navigasi');
+          mobileDrawer.hidden = true;
+          mobileDrawer.classList.remove('is-open');
+        }
+        formLogin.reset();
+        clearErrorState();
+        backdrop.hidden = false;
+        dialog.classList.remove('is-closing');
+        void dialog.offsetWidth;
+        backdrop.classList.add('is-open');
+        dialog.classList.add('is-open');
+        inputUser.focus();
+      }
+
+      function tutupLoginModal() {
+        backdrop.classList.remove('is-open');
+        dialog.classList.remove('is-open');
+        dialog.classList.add('is-closing');
+        setTimeout(() => {
+          dialog.classList.remove('is-closing');
+          backdrop.hidden = true;
+          if (lastTrigger && typeof lastTrigger.focus === 'function') lastTrigger.focus();
+        }, closeMs);
+      }
+
+      document.querySelectorAll('[data-open-login]').forEach((trigger) => {
+        trigger.addEventListener('click', (event) => {
+          event.preventDefault();
+          bukaLoginModal(trigger);
+        });
+      });
+
+      if (btnTutup) btnTutup.addEventListener('click', tutupLoginModal);
+      if (btnBatal) btnBatal.addEventListener('click', tutupLoginModal);
+
+      backdrop.addEventListener('click', (event) => {
+        if (event.target === backdrop) tutupLoginModal();
+      });
+
+      document.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape' && !backdrop.hidden) tutupLoginModal();
+      });
+
+      [inputUser, inputPass].forEach((field) => {
+        field.addEventListener('input', () => {
+          inputUser.classList.remove('is-error');
+          inputPass.classList.remove('is-error');
+        });
+      });
+
+      formLogin.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        clearErrorState();
+
+        const username = String(inputUser.value || '').trim();
+        const password = String(inputPass.value || '');
+        if (!username || !password) {
+          triggerLoginError('Masukkan username dan password admin terlebih dahulu.');
+          (!username ? inputUser : inputPass).focus();
+          return;
+        }
+
+        btnSubmit.disabled = true;
+        btnSubmit.textContent = 'Memeriksa...';
+
+        try {
+          const response = await fetch('/admin/login', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: new URLSearchParams(new FormData(formLogin)),
+            credentials: 'same-origin',
+          });
+
+          if (!response.ok || (response.url && response.url.includes('/admin/login'))) {
+            triggerLoginError('Username atau password salah.');
+            inputPass.focus();
+            inputPass.select();
+            return;
+          }
+
+          window.location.href = '/admin';
+        } catch (_) {
+          triggerLoginError('Tidak bisa menghubungi server. Periksa koneksi lalu coba lagi.');
+        } finally {
+          btnSubmit.disabled = false;
+          btnSubmit.textContent = 'Masuk Dapur Admin';
+        }
+      });
+    })();
+  </script>
+
+  <script>
+    (function () {
+      const backdrop = document.getElementById('modal-keranjang');
+      const dialog = document.getElementById('modal-keranjang-dialog');
+      if (!backdrop || !dialog) return;
+
+      const STORAGE_KEY = 'manado_cart_v1';
+      const MAX_BUKTI_BYTES = 2 * 1024 * 1024;
+      const BATAS_ANTAR_METER = 15000;
+      const BLANK_IMG = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+
+      const catalogList = JSON.parse(dialog.dataset.catalog || '[]');
+      const catalogMap = new Map(catalogList.map((item) => [String(item.id), item]));
+
+      const badges = document.querySelectorAll('[data-cart-badge]');
+      const modalCount = document.getElementById('cart-modal-count');
+      const btnKosongkan = document.getElementById('btn-kosongkan-keranjang');
+      const btnTutup = document.getElementById('btn-tutup-keranjang');
+      const emptyState = document.getElementById('cart-empty-state');
+      const filledState = document.getElementById('cart-filled-state');
+      const successState = document.getElementById('cart-success-state');
+      const modalFooter = document.getElementById('cart-modal-footer');
+      const itemsList = document.getElementById('cart-items-list');
+      const btnPilihKosong = document.getElementById('btn-pilih-menu-kosong');
+      const btnTambahLain = document.getElementById('btn-tambah-menu-lain');
+
+      const formOrder = document.getElementById('form-keranjang-pesanan');
+      const inputNama = document.getElementById('cart-nama');
+      const inputTanggal = document.getElementById('cart-tanggal');
+      const inputAlamat = document.getElementById('cart-alamat');
+      const mapBox = document.getElementById('cart-map-box');
+      const mapStatus = document.getElementById('cart-map-status');
+      const btnResetPin = document.getElementById('btn-reset-cart-pin');
+
+      const paymentButtons = document.querySelectorAll('[data-payment-method]');
+      const atmPanel = document.getElementById('cart-atm-panel');
+      const fileInput = document.getElementById('cart-bukti-file');
+      const btnPilihBukti = document.getElementById('btn-pilih-bukti');
+      const previewCard = document.getElementById('cart-bukti-preview');
+      const previewImg = document.getElementById('cart-bukti-preview-img');
+      const previewName = document.getElementById('cart-bukti-preview-name');
+      const btnHapusBukti = document.getElementById('btn-hapus-bukti');
+
+      const totalPorsiEl = document.getElementById('cart-total-porsi');
+      const totalHargaEl = document.getElementById('cart-total-harga');
+      const errorBox = document.getElementById('cart-error-msg');
+      const btnSubmit = document.getElementById('btn-submit-pesanan');
+
+      const successCodeEl = document.getElementById('cart-success-code');
+      const successMetaEl = document.getElementById('cart-success-meta');
+      const btnSalinKode = document.getElementById('btn-salin-kode-cart');
+      const btnTutupSukses = document.getElementById('btn-tutup-sukses');
+      const btnLacakPesanan = document.getElementById('btn-lacak-pesanan-cart');
+
+      const mobileToggle = document.getElementById('mobile-nav-toggle');
+      const mobileDrawer = document.getElementById('mobile-nav-drawer');
+
+      const cs = getComputedStyle(document.documentElement);
+      const closeMs = parseFloat(cs.getPropertyValue('--modal-close-dur')) || 150;
+
+      let cartItems = loadCart();
+      let paymentMethod = 'COD';
+      let buktiDataUrl = '';
+      let buktiFileName = '';
+      let selectedLat = null;
+      let selectedLng = null;
+      let cartMap = null;
+      let cartMarker = null;
+      let lastValidLatLng = null;
+      let lastTrigger = null;
+      let lastSavedCode = '';
+      let isSubmitting = false;
+
+      const rupiahFormatter = new Intl.NumberFormat('id-ID', {
+        style: 'currency',
+        currency: 'IDR',
+        maximumFractionDigits: 0,
+      });
+
+      function formatIDR(amount) {
+        return rupiahFormatter.format(Number(amount) || 0);
+      }
+
+      function todayLocalISO() {
+        const now = new Date();
+        const y = now.getFullYear();
+        const m = String(now.getMonth() + 1).padStart(2, '0');
+        const d = String(now.getDate()).padStart(2, '0');
+        return `${y}-${m}-${d}`;
+      }
+
+      if (inputTanggal && !inputTanggal.value) {
+        inputTanggal.value = todayLocalISO();
+        inputTanggal.min = todayLocalISO();
+      }
+
+      function loadCart() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          const parsed = JSON.parse(raw || '[]');
+          if (!Array.isArray(parsed)) return [];
+          return parsed
+            .filter((entry) => entry && catalogMap.has(String(entry.id)))
+            .map((entry) => {
+              const info = catalogMap.get(String(entry.id));
+              const maxQty = info.stok > 0 ? info.stok : 0;
+              const qty = Math.min(Math.max(1, Number(entry.jumlah) || 1), maxQty);
+              return { id: String(entry.id), jumlah: qty, catatan: String(entry.catatan || '').slice(0, 160) };
+            })
+            .filter((entry) => entry.jumlah > 0);
+        } catch (_) {
+          return [];
+        }
+      }
+
+      function saveCart() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(cartItems));
+        } catch (_) {}
+      }
+
+      function getTotals() {
+        let totalPorsi = 0;
+        let totalHarga = 0;
+        cartItems.forEach((entry) => {
+          const info = catalogMap.get(entry.id);
+          if (!info) return;
+          totalPorsi += entry.jumlah;
+          totalHarga += info.harga * entry.jumlah;
+        });
+        return { totalPorsi, totalHarga };
+      }
+
+      function showCartError(msg) {
+        if (!errorBox) return;
+        errorBox.textContent = msg;
+        errorBox.hidden = !msg;
+      }
+
+      function syncBadges() {
+        const { totalPorsi } = getTotals();
+        badges.forEach((el) => { el.textContent = String(totalPorsi); });
+        if (modalCount) modalCount.textContent = String(totalPorsi);
+      }
+
+      function syncSubmitButton() {
+        const { totalHarga } = getTotals();
+        const butuhBukti = paymentMethod === 'Transfer ATM' && !buktiDataUrl;
+        if (isSubmitting) {
+          btnSubmit.disabled = true;
+          btnSubmit.textContent = 'Mengirim Pesanan...';
+          return;
+        }
+        if (butuhBukti) {
+          btnSubmit.disabled = true;
+          btnSubmit.textContent = 'Unggah Bukti Transfer untuk Memesan';
+        } else {
+          btnSubmit.disabled = cartItems.length === 0;
+          btnSubmit.textContent = `Pesan Sekarang : ${formatIDR(totalHarga)}`;
+        }
+      }
+
+      function renderCart() {
+        syncBadges();
+        const { totalPorsi, totalHarga } = getTotals();
+        const showingSuccess = !successState.hidden;
+
+        if (showingSuccess) {
+          btnKosongkan.hidden = true;
+          emptyState.hidden = true;
+          filledState.hidden = true;
+          modalFooter.hidden = true;
+          return;
+        }
+
+        const isEmpty = cartItems.length === 0;
+        btnKosongkan.hidden = isEmpty;
+        emptyState.hidden = !isEmpty;
+        filledState.hidden = isEmpty;
+        modalFooter.hidden = isEmpty;
+
+        itemsList.innerHTML = '';
+        cartItems.forEach((entry) => {
+          const info = catalogMap.get(entry.id);
+          if (!info) return;
+
+          const card = document.createElement('div');
+          card.className = 'cart-item-card';
+
+          const top = document.createElement('div');
+          top.className = 'cart-item-top';
+
+          const infoWrap = document.createElement('div');
+          infoWrap.className = 'cart-item-info';
+
+          const title = document.createElement('p');
+          title.className = 'cart-item-name';
+          title.textContent = info.nama;
+
+          const price = document.createElement('p');
+          price.className = 'cart-item-price mono';
+          price.textContent = `${formatIDR(info.harga)} / porsi`;
+
+          infoWrap.append(title, price);
+
+          const stepper = document.createElement('div');
+          stepper.className = 'cart-stepper';
+
+          const btnDec = document.createElement('button');
+          btnDec.type = 'button';
+          btnDec.className = 'cart-step-btn';
+          btnDec.dataset.cartDec = entry.id;
+          btnDec.setAttribute('aria-label', `Kurangi jumlah ${info.nama}`);
+          btnDec.textContent = '-';
+
+          const qtyLabel = document.createElement('span');
+          qtyLabel.className = 'cart-step-qty mono';
+          qtyLabel.textContent = String(entry.jumlah);
+
+          const btnInc = document.createElement('button');
+          btnInc.type = 'button';
+          btnInc.className = 'cart-step-btn cart-step-btn--plus';
+          btnInc.dataset.cartInc = entry.id;
+          btnInc.setAttribute('aria-label', `Tambah jumlah ${info.nama}`);
+          btnInc.textContent = '+';
+          if (entry.jumlah >= info.stok) btnInc.disabled = true;
+
+          stepper.append(btnDec, qtyLabel, btnInc);
+          top.append(infoWrap, stepper);
+
+          const noteInput = document.createElement('input');
+          noteInput.type = 'text';
+          noteInput.className = 'cart-item-note';
+          noteInput.maxLength = 160;
+          noteInput.value = entry.catatan;
+          noteInput.dataset.cartNote = entry.id;
+          noteInput.setAttribute('aria-label', `Catatan untuk ${info.nama}`);
+          noteInput.placeholder = 'Catatan (misal: pedas sedang, tanpa kemangi)';
+
+          card.append(top, noteInput);
+          itemsList.appendChild(card);
+        });
+
+        totalPorsiEl.textContent = `${totalPorsi} porsi`;
+        totalHargaEl.textContent = formatIDR(totalHarga);
+        syncSubmitButton();
+      }
+
+      function resetBukti() {
+        buktiDataUrl = '';
+        buktiFileName = '';
+        if (fileInput) fileInput.value = '';
+        previewImg.src = BLANK_IMG;
+        previewName.textContent = '';
+        previewCard.hidden = true;
+        syncSubmitButton();
+      }
+
+      function setPaymentMethod(method) {
+        paymentMethod = method === 'Transfer ATM' ? 'Transfer ATM' : 'COD';
+        paymentButtons.forEach((btn) => {
+          const active = btn.dataset.paymentMethod === paymentMethod;
+          btn.classList.toggle('is-active', active);
+          btn.setAttribute('aria-checked', String(active));
+        });
+        atmPanel.hidden = paymentMethod !== 'Transfer ATM';
+        showCartError('');
+        syncSubmitButton();
+      }
+
+      function resetMapPin() {
+        selectedLat = null;
+        selectedLng = null;
+        lastValidLatLng = null;
+        if (cartMarker && cartMap) {
+          cartMap.removeLayer(cartMarker);
+          cartMarker = null;
+        }
+        btnResetPin.hidden = true;
+        mapStatus.textContent = 'Titik peta dihapus. Isi alamat manual dengan mencantumkan kata Manado atau klik peta kembali.';
+      }
+
+      function initCartMap() {
+        if (!mapBox || typeof L === 'undefined') {
+          if (mapStatus) {
+            mapStatus.textContent = 'Peta tidak tersedia saat ini. Ketik alamat lengkap wilayah Manado secara manual di bawah.';
+          }
+          return;
+        }
+        if (cartMap) {
+          requestAnimationFrame(() => cartMap.invalidateSize({ pan: false }));
+          setTimeout(() => cartMap.invalidateSize({ pan: false }), 280);
+          return;
+        }
+
+        const manadoCenter = L.latLng(1.482384, 124.840379);
+        const lingkaran = L.circle(manadoCenter, {
+          radius: BATAS_ANTAR_METER,
+          color: '#B45309',
+          fillColor: '#B45309',
+          fillOpacity: 0.08,
+        });
+
+        cartMap = L.map(mapBox, {
+          scrollWheelZoom: false,
+          maxBounds: lingkaran.getBounds(),
+          maxBoundsViscosity: 1,
+        }).setView(manadoCenter, 13);
+
+        const tiles = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+          maxZoom: 19,
+          attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>',
+        });
+        tiles.on('load', () => {
+          if (selectedLat == null) {
+            mapStatus.textContent = 'Peta siap. Klik titik pengantaran di dalam lingkaran Manado (15 km).';
+          }
+        });
+        tiles.on('tileerror', () => {
+          if (selectedLat == null) {
+            mapStatus.textContent = 'Tile peta gagal dimuat. Kamu tetap bisa mengisi alamat manual wilayah Manado.';
+          }
+        });
+        tiles.addTo(cartMap);
+        lingkaran.addTo(cartMap);
+
+        const pinSvg = '<svg width="26" height="30" viewBox="0 0 24 28" fill="none" aria-hidden="true"><path d="M12 1C6.48 1 2 5.48 2 11c0 7.1 10 16 10 16s10-8.9 10-16c0-5.52-4.48-10-10-10Z" fill="#B45309" stroke="#FFFFFF" stroke-width="2"/><circle cx="12" cy="11" r="3.5" fill="#FFFFFF"/></svg>';
+
+        function pilihTitik(latlng) {
+          if (cartMap.distance(manadoCenter, latlng) > BATAS_ANTAR_METER) {
+            mapStatus.textContent = 'Titik berada di luar area pengantaran Manado (15 km). Pilih titik di dalam lingkaran.';
+            return false;
+          }
+          if (!cartMarker) {
+            cartMarker = L.marker(latlng, {
+              draggable: true,
+              icon: L.divIcon({
+                className: 'manado-map-pin',
+                html: pinSvg,
+                iconSize: [26, 30],
+                iconAnchor: [13, 29],
+              }),
+            }).addTo(cartMap);
+            cartMarker.on('dragend', () => {
+              const titik = cartMarker.getLatLng();
+              if (!pilihTitik(titik) && lastValidLatLng) cartMarker.setLatLng(lastValidLatLng);
+            });
+          } else {
+            cartMarker.setLatLng(latlng);
+          }
+          lastValidLatLng = latlng;
+          selectedLat = latlng.lat;
+          selectedLng = latlng.lng;
+          btnResetPin.hidden = false;
+          mapStatus.textContent = `Titik pengantaran dipilih: ${latlng.lat.toFixed(6)}, ${latlng.lng.toFixed(6)}. Pin bisa digeser.`;
+          return true;
+        }
+
+        cartMap.on('click', (event) => pilihTitik(event.latlng));
+        requestAnimationFrame(() => cartMap.invalidateSize({ pan: false }));
+        setTimeout(() => cartMap.invalidateSize({ pan: false }), 280);
+      }
+
+      function bukaKeranjang(triggerEl) {
+        lastTrigger = triggerEl || document.activeElement;
+        if (mobileToggle && mobileDrawer && !mobileDrawer.hidden) {
+          mobileToggle.setAttribute('aria-expanded', 'false');
+          mobileToggle.setAttribute('aria-label', 'Buka menu navigasi');
+          mobileDrawer.hidden = true;
+          mobileDrawer.classList.remove('is-open');
+        }
+        successState.hidden = true;
+        showCartError('');
+        renderCart();
+        backdrop.hidden = false;
+        dialog.classList.remove('is-closing');
+        void dialog.offsetWidth;
+        backdrop.classList.add('is-open');
+        dialog.classList.add('is-open');
+        if (cartItems.length > 0) {
+          setTimeout(initCartMap, 60);
+        }
+        btnTutup.focus();
+      }
+
+      function tutupKeranjang() {
+        backdrop.classList.remove('is-open');
+        dialog.classList.remove('is-open');
+        dialog.classList.add('is-closing');
+        setTimeout(() => {
+          dialog.classList.remove('is-closing');
+          backdrop.hidden = true;
+          successState.hidden = true;
+          if (lastTrigger && typeof lastTrigger.focus === 'function') lastTrigger.focus();
+        }, closeMs);
+      }
+
+      window.tambahKeKeranjangManual = function (idProduct, triggerEl) {
+        const key = String(idProduct);
+        const info = catalogMap.get(key);
+        if (!info) return;
+        if (info.stok <= 0) {
+          if (typeof window.showNusantaraToast === 'function') {
+            window.showNusantaraToast(`Stok ${info.nama} sedang habis.`);
+          }
+          return;
+        }
+        const existing = cartItems.find((item) => item.id === key);
+        if (existing) {
+          if (existing.jumlah < info.stok) {
+            existing.jumlah += 1;
+          } else if (typeof window.showNusantaraToast === 'function') {
+            window.showNusantaraToast(`Jumlah ${info.nama} sudah mencapai batas stok (${info.stok}).`);
+          }
+        } else {
+          cartItems.push({ id: key, jumlah: 1, catatan: '' });
+        }
+        saveCart();
+        bukaKeranjang(triggerEl);
+      };
+
+      document.querySelectorAll('[data-open-cart]').forEach((btn) => {
+        btn.addEventListener('click', () => bukaKeranjang(btn));
+      });
+
+      btnTutup.addEventListener('click', tutupKeranjang);
+      btnTutupSukses.addEventListener('click', tutupKeranjang);
+
+      btnPilihKosong.addEventListener('click', () => {
+        tutupKeranjang();
+        const menuEl = document.getElementById('produk');
+        if (menuEl) menuEl.scrollIntoView({ behavior: 'smooth' });
+      });
+
+      btnTambahLain.addEventListener('click', () => {
+        tutupKeranjang();
+        const menuEl = document.getElementById('produk');
+        if (menuEl) menuEl.scrollIntoView({ behavior: 'smooth' });
+      });
+
+      btnKosongkan.addEventListener('click', () => {
+        cartItems = [];
+        saveCart();
+        showCartError('');
+        renderCart();
+      });
+
+      backdrop.addEventListener('click', (event) => {
+        if (event.target === backdrop) tutupKeranjang();
+      });
+
+      document.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape' && !backdrop.hidden) tutupKeranjang();
+      });
+
+      itemsList.addEventListener('click', (event) => {
+        const incBtn = event.target.closest('[data-cart-inc]');
+        if (incBtn) {
+          const item = cartItems.find((entry) => entry.id === incBtn.dataset.cartInc);
+          const info = item ? catalogMap.get(item.id) : null;
+          if (item && info && item.jumlah < info.stok) {
+            item.jumlah += 1;
+            saveCart();
+            renderCart();
+          }
+          return;
+        }
+        const decBtn = event.target.closest('[data-cart-dec]');
+        if (decBtn) {
+          const idx = cartItems.findIndex((entry) => entry.id === decBtn.dataset.cartDec);
+          if (idx !== -1) {
+            if (cartItems[idx].jumlah > 1) {
+              cartItems[idx].jumlah -= 1;
+            } else {
+              cartItems.splice(idx, 1);
+            }
+            saveCart();
+            renderCart();
+          }
+        }
+      });
+
+      itemsList.addEventListener('input', (event) => {
+        const noteEl = event.target.closest('[data-cart-note]');
+        if (!noteEl) return;
+        const item = cartItems.find((entry) => entry.id === noteEl.dataset.cartNote);
+        if (item) {
+          item.catatan = noteEl.value.slice(0, 160);
+          saveCart();
+        }
+      });
+
+      btnResetPin.addEventListener('click', resetMapPin);
+
+      paymentButtons.forEach((btn) => {
+        btn.addEventListener('click', () => setPaymentMethod(btn.dataset.paymentMethod));
+      });
+
+      btnPilihBukti.addEventListener('click', () => fileInput.click());
+      btnHapusBukti.addEventListener('click', resetBukti);
+
+      fileInput.addEventListener('change', () => {
+        showCartError('');
+        const file = fileInput.files && fileInput.files[0];
+        if (!file) {
+          resetBukti();
+          return;
+        }
+        const allowedTypes = ['image/jpeg', 'image/png', 'image/webp'];
+        if (!allowedTypes.includes(file.type)) {
+          resetBukti();
+          showCartError('Format bukti pembayaran harus gambar JPG, PNG, atau WEBP.');
+          return;
+        }
+        if (file.size > MAX_BUKTI_BYTES) {
+          resetBukti();
+          showCartError('Ukuran bukti pembayaran maksimal 2 MB.');
+          return;
+        }
+        const reader = new FileReader();
+        reader.onload = () => {
+          buktiDataUrl = String(reader.result || '');
+          buktiFileName = file.name;
+          previewImg.src = buktiDataUrl;
+          previewName.textContent = file.name;
+          previewCard.hidden = false;
+          syncSubmitButton();
+        };
+        reader.onerror = () => {
+          resetBukti();
+          showCartError('Gagal membaca file bukti pembayaran. Silakan pilih ulang.');
+        };
+        reader.readAsDataURL(file);
+      });
+
+      formOrder.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        showCartError('');
+
+        if (cartItems.length === 0) {
+          showCartError('Keranjang masih kosong. Pilih minimal satu hidangan terlebih dahulu.');
+          return;
+        }
+        const nama = String(inputNama.value || '').trim();
+        const tanggal = String(inputTanggal.value || '').trim();
+        const alamat = String(inputAlamat.value || '').trim();
+
+        if (!nama) {
+          showCartError('Masukkan nama pemesan terlebih dahulu.');
+          inputNama.focus();
+          return;
+        }
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(tanggal)) {
+          showCartError('Pilih tanggal pengantaran yang valid.');
+          inputTanggal.focus();
+          return;
+        }
+        if (!alamat) {
+          showCartError('Masukkan alamat lengkap pengantaran wilayah Manado.');
+          inputAlamat.focus();
+          return;
+        }
+        const pakaiManual = !Number.isFinite(selectedLat) || !Number.isFinite(selectedLng);
+        if (pakaiManual && !/\bmanado\b/i.test(alamat)) {
+          showCartError('Jika belum memilih titik di peta, cantumkan kata "Manado" pada alamat lengkap.');
+          inputAlamat.focus();
+          return;
+        }
+        if (paymentMethod === 'Transfer ATM' && !buktiDataUrl) {
+          showCartError('Unggah foto bukti pembayaran Transfer ATM terlebih dahulu sebelum memesan.');
+          btnPilihBukti.focus();
+          return;
+        }
+
+        isSubmitting = true;
+        syncSubmitButton();
+
+        try {
+          const response = await fetch('/api/pesanan', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              nama,
+              tanggal_acara: tanggal,
+              alamat,
+              latitude: pakaiManual ? null : selectedLat,
+              longitude: pakaiManual ? null : selectedLng,
+              lokasi_manual: pakaiManual,
+              metode_pembayaran: paymentMethod,
+              bukti_pembayaran_data: paymentMethod === 'Transfer ATM' ? buktiDataUrl : null,
+              items: cartItems.map((entry) => ({
+                id_makanan: Number(entry.id),
+                jumlah: entry.jumlah,
+                catatan: entry.catatan,
+              })),
+            }),
+          });
+          const result = await response.json();
+          if (!response.ok || !result.data) {
+            showCartError(result.message || 'Pesanan gagal disimpan. Periksa kembali data kamu.');
+            return;
+          }
+
+          lastSavedCode = result.data.kode_pesanan || '';
+          const metodeTeks = paymentMethod === 'Transfer ATM'
+            ? 'Transfer ATM (bukti pembayaran diterima)'
+            : 'Cash on Delivery (COD)';
+          successCodeEl.textContent = lastSavedCode;
+          successMetaEl.textContent = `Metode pembayaran: ${metodeTeks}. Simpan kode ini untuk memantau status pesanan dari dapur.`;
+
+          cartItems = [];
+          saveCart();
+          formOrder.reset();
+          if (inputTanggal) inputTanggal.value = todayLocalISO();
+          resetBukti();
+          setPaymentMethod('COD');
+          resetMapPin();
+
+          successState.hidden = false;
+          renderCart();
+        } catch (_) {
+          showCartError('Tidak bisa menghubungi server. Periksa koneksi lalu coba pesan lagi.');
+        } finally {
+          isSubmitting = false;
+          syncSubmitButton();
+        }
+      });
+
+      btnSalinKode.addEventListener('click', async () => {
+        if (!lastSavedCode) return;
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(lastSavedCode);
+          }
+          if (typeof window.showNusantaraToast === 'function') {
+            window.showNusantaraToast(`Kode disalin: ${lastSavedCode}`);
+          }
+        } catch (_) {
+          if (typeof window.showNusantaraToast === 'function') {
+            window.showNusantaraToast(`Kode pesanan: ${lastSavedCode}`);
+          }
+        }
+      });
+
+      btnLacakPesanan.addEventListener('click', () => {
+        const kode = lastSavedCode;
+        tutupKeranjang();
+        const section = document.getElementById('cek-pesanan');
+        const inputKode = document.getElementById('input-kode-pesanan');
+        const formCek = document.getElementById('form-cek-pesanan');
+        if (section) section.scrollIntoView({ behavior: 'smooth' });
+        if (inputKode && kode) {
+          inputKode.value = kode;
+          if (formCek) formCek.requestSubmit();
+        }
+      });
+
+      syncBadges();
     })();
   </script>
 
