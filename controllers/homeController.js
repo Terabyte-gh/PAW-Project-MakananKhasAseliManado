@@ -1,14 +1,19 @@
 const config = require('../config/config');
 const { getAllMakanan } = require('../models/makananModel');
 const { getAllPesanan } = require('../models/pesananModel');
+const { getAllRekening } = require('../models/rekeningModel');
 const { formatRupiah } = require('../utils/format');
 
 async function index(req, res) {
-  const produk = await getAllMakanan();
+  const [produk, rekening] = await Promise.all([
+    getAllMakanan(),
+    getAllRekening(),
+  ]);
 
   res.render('index', {
     appName: config.appName,
     bankTransfer: config.bankTransfer,
+    rekening,
     produk,
     pesanan: [],
     formatRupiah,
@@ -16,14 +21,16 @@ async function index(req, res) {
 }
 
 async function adminDashboard(req, res) {
-  const [produk, pesanan] = await Promise.all([
+  const [produk, pesanan, rekening] = await Promise.all([
     getAllMakanan(),
     getAllPesanan(),
+    getAllRekening(),
   ]);
 
   res.render('admin', {
     appName: config.appName,
     bankTransfer: config.bankTransfer,
+    rekening,
     produk,
     pesanan,
     formatRupiah,
