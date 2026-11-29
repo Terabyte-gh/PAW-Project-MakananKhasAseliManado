@@ -1,0 +1,7 @@
+CREATE TABLE IF NOT EXISTS rekening_atm (
+  id_rekening BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  nama_bank VARCHAR(60) NOT NULL,
+  nomor_rekening VARCHAR(50) NOT NULL,
+  atas_nama VARCHAR(100) NOT NULL,
+  dibuat_pada TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
