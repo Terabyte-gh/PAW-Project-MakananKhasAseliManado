@@ -5,6 +5,7 @@ const { searchMakananForChat } = require('../models/makananModel');
 const { jawabTentangMakanan } = require('../services/gemini.service');
 const crypto = require('crypto');
 const pesananModel = require('../models/pesananModel');
+const rekeningModel = require('../models/rekeningModel');
 const { formatRupiah } = require('../utils/format');
 const {
   getAllMakanan,
@@ -422,6 +423,59 @@ async function updateStatusPesanan(req, res) {
   res.status(200).json({ status: 'success', data: pesanan });
 }
 
+function validasiRekening(body) {
+  const namaBank = String(body?.nama_bank || '').trim();
+  const nomorRekening = String(body?.nomor_rekening || '').trim();
+  const atasNama = String(body?.atas_nama || '').trim();
+
+  if (!namaBank || !nomorRekening || !atasNama) {
+    return { error: 'Nama bank, nomor rekening, dan atas nama wajib diisi.' };
+  }
+  if (namaBank.length > 60 || nomorRekening.length > 50 || atasNama.length > 100) {
+    return { error: 'Nama bank maks 60 karakter, nomor rekening maks 50 karakter, atas nama maks 100 karakter.' };
+  }
+
+  return {
+    data: {
+      nama_bank: namaBank,
+      nomor_rekening: nomorRekening,
+      atas_nama: atasNama,
+    },
+  };
+}
+
+async function getRekening(req, res) {
+  const rekening = await rekeningModel.getAllRekening();
+  res.status(200).json(rekening);
+}
+
+async function createRekening(req, res) {
+  const { error, data } = validasiRekening(req.body);
+  if (error) return res.status(400).json({ status: 'error', message: error });
+  const rekening = await rekeningModel.createRekening(data);
+  res.status(201).json({ status: 'success', data: rekening });
+}
+
+async function updateRekening(req, res) {
+  if (!idValid(req.params.id)) {
+    return res.status(400).json({ status: 'error', message: 'ID rekening tidak valid.' });
+  }
+  const { error, data } = validasiRekening(req.body);
+  if (error) return res.status(400).json({ status: 'error', message: error });
+  const rekening = await rekeningModel.updateRekening(req.params.id, data);
+  if (!rekening) return res.status(404).json({ status: 'error', message: 'Rekening tidak ditemukan.' });
+  res.status(200).json({ status: 'success', data: rekening });
+}
+
+async function deleteRekening(req, res) {
+  if (!idValid(req.params.id)) {
+    return res.status(400).json({ status: 'error', message: 'ID rekening tidak valid.' });
+  }
+  const rekening = await rekeningModel.deleteRekening(req.params.id);
+  if (!rekening) return res.status(404).json({ status: 'error', message: 'Rekening tidak ditemukan.' });
+  res.status(200).json({ status: 'success', message: 'Rekening berhasil dihapus.', data: rekening });
+}
+
 module.exports = {
   getStatus,
   postChat,
@@ -434,4 +488,8 @@ module.exports = {
   getStatusPesanan,
   getPesanan,
   updateStatusPesanan,
+  getRekening,
+  createRekening,
+  updateRekening,
+  deleteRekening,
 };
