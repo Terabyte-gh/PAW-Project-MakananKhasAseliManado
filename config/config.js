@@ -16,6 +16,11 @@ module.exports = {
   appName: 'Makanan Khas Aseli Manado',
   geminiApiKey: process.env.GEMINI_API_KEY || '',
   geminiModel: process.env.GEMINI_MODEL || '',
+  bankTransfer: {
+    bankName: process.env.BANK_NAME || 'Bank BRI / BCA',
+    accountNumber: process.env.BANK_ACCOUNT_NUMBER || '[Nomor Rekening Toko]',
+    accountHolder: process.env.BANK_ACCOUNT_HOLDER || 'Makanan Khas Aseli Manado',
+  },
   db: {
     host: process.env.PGHOST || '127.0.0.1',
     port: Number(process.env.PGPORT) || 5432,
