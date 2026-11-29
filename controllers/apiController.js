@@ -25,6 +25,12 @@ function getStatus(req, res) {
   });
 }
 
+function formatRingkasanProdukLokal(produk) {
+  return produk
+    .map((item) => `${item.makanan}: ${formatRupiah(item.harga)} (Stok: ${item.stok} porsi). ${item.deskripsi}`)
+    .join('\n');
+}
+
 async function postChat(req, res) {
   const pertanyaan = String(req.body?.message || '').trim();
   if (!pertanyaan || pertanyaan.length > 500) {
@@ -39,7 +45,45 @@ async function postChat(req, res) {
   if (greetingOnly) {
     return res.status(200).json({
       status: 'success',
-      reply: 'Halo, bro! 👋 Mau lihat menu, pesan makanan, atau tanya harga, stok, dan deskripsi menu? Kamu bisa pilih tombol yang tersedia di chat ini.',
+      reply: 'Halo, bro! Mau lihat menu, pesan makanan, cek status pesanan, atau tanya harga, stok, jam buka, dan area antar? Kamu bisa pilih tombol cepat yang tersedia di chat ini.',
+    });
+  }
+
+  const matchKodeLangsung = pertanyaan.match(/\b(MAN-[A-Z0-9]{4,12})\b/i);
+  const matchPerintahStatus = pertanyaan.match(/^(?:cek\s+status|status\s+pesanan|lacak\s+pesanan|cek\s+pesanan|cek\s+kode)\s*(?:pesanan\s*)?(?::\s*)?([A-Za-z0-9-]+)?$/i);
+  const kodeDicek = matchKodeLangsung
+    ? matchKodeLangsung[1].trim().toUpperCase()
+    : (matchPerintahStatus && matchPerintahStatus[1] ? matchPerintahStatus[1].trim().toUpperCase() : '');
+
+  if (kodeDicek) {
+    const pesanan = await pesananModel.getPesananByKode(kodeDicek);
+    if (!pesanan) {
+      return res.status(200).json({
+        status: 'success',
+        reply: 'Kode pesanan tidak ditemukan.',
+      });
+    }
+    const baris = [`Status pesanan ${pesanan.kode_pesanan}: ${pesanan.status}.`];
+    if (pesanan.makanan) {
+      baris.push(`Menu: ${pesanan.makanan} (${pesanan.jumlah_porsi || 1} porsi)`);
+    }
+    if (pesanan.metode_pembayaran) {
+      baris.push(`Pembayaran: ${pesanan.metode_pembayaran}`);
+    }
+    if (pesanan.status === 'Ditolak' && pesanan.alasan_penolakan) {
+      baris.push(`Alasan penolakan: ${pesanan.alasan_penolakan}`);
+    }
+    return res.status(200).json({
+      status: 'success',
+      reply: baris.join('\n'),
+    });
+  }
+
+  const tanyaStatusTanpaKode = /\b(cek status|status pesanan|lacak pesanan|cek pesanan|cek kode)\b/i.test(normalized);
+  if (tanyaStatusTanpaKode) {
+    return res.status(200).json({
+      status: 'success',
+      reply: 'Silakan ketik kode pesanan kamu di chat ini (contoh: MAN-A1B2C3D4) untuk mengecek status terbaru.',
     });
   }
 
@@ -51,10 +95,18 @@ async function postChat(req, res) {
     });
   }
 
+  const tanyaAreaAntar = /\b(area antar|wilayah antar|jangkauan antar|bisa antar|ongkir|pengantaran|antar ke mana|daerah antar)\b/i.test(normalized);
+  if (tanyaAreaAntar) {
+    return res.status(200).json({
+      status: 'success',
+      reply: 'Pengantaran saat ini tersedia untuk wilayah Kota Manado (radius 15 km dari pusat kota).',
+    });
+  }
+
   const tanyaDaftarMenu = /^(lihat\s+)?(menu|daftar menu|daftar makanan|daftar produk|menu apa saja|menu apa aja|makanan apa saja|makanan apa aja|produk apa saja|produk apa aja|semua makanan|semua produk)$/i.test(normalized);
   if (tanyaDaftarMenu) {
     const produk = await getAllMakanan();
-    const daftar = produk.map((item) => `${item.makanan} — ${formatRupiah(item.harga)}`);
+    const daftar = produk.map((item) => `${item.makanan}: ${formatRupiah(item.harga)}`);
     return res.status(200).json({
       status: 'success',
       reply: daftar.length ? `Menu yang tersedia:\n${daftar.join('\n')}` : 'Belum ada menu yang tersedia saat ini.',
@@ -63,15 +115,12 @@ async function postChat(req, res) {
 
   const produk = await searchMakananForChat(pertanyaan);
   if (produk.length === 0) {
-    const faqBelumTersedia = /\b(area antar|wilayah antar|jangkauan antar|bisa antar|ongkir|pengantaran)\b/i.test(pertanyaan);
     const topikKatalog = /\b(makanan|menu|produk|harga|stok|deskripsi|berapa|ada|jual|jualan|katalog)\b/i.test(pertanyaan);
     return res.status(200).json({
       status: 'success',
-      reply: faqBelumTersedia
-        ? 'Pengantaran saat ini hanya tersedia di daerah Manado.'
-        : topikKatalog
-        ? 'Maaf, bro. Informasi itu tidak ada di data makanan kami.'
-        : 'Waduh bro! Itu di luar kemampuan saya. Saya cuma bisa bantu soal makanan yang ada di katalog.',
+      reply: topikKatalog
+        ? 'Maaf, informasi tersebut tidak ada di data makanan kami. Ketik "menu" untuk melihat daftar lengkap atau hubungi langsung pemilik katering pada jam operasional 08.00 sampai 20.00 WITA.'
+        : 'Maaf, pertanyaan itu di luar topik katalog kami. Kamu bisa pilih tombol cepat (Lihat Menu, Pesan Sekarang, atau Cek Status Pesanan) atau hubungi langsung pemilik katering pada jam operasional 08.00 sampai 20.00 WITA.',
     });
   }
 
@@ -79,8 +128,10 @@ async function postChat(req, res) {
     const reply = await jawabTentangMakanan(pertanyaan, produk);
     res.status(200).json({ status: 'success', reply });
   } catch (error) {
-    if (!error.status) throw error;
-    res.status(error.status).json({ status: 'error', message: error.message });
+    res.status(200).json({
+      status: 'success',
+      reply: formatRingkasanProdukLokal(produk),
+    });
   }
 }
 
