@@ -10,8 +10,38 @@ let query;
 
 describe('API integration: chat and order routes', () => {
   beforeEach(() => {
-    query = vi.spyOn(pool, 'query').mockImplementation(async (sql) => {
+    query = vi.spyOn(pool, 'query').mockImplementation(async (sql, params) => {
       if (sql.includes('WHERE id_makanan')) return { rows: [products[0]] };
+      if (sql.includes('FROM pesanan WHERE kode_pesanan')) {
+        const kode = params?.[0];
+        if (kode === 'MAN-TEST123') {
+          return {
+            rows: [{
+              kode_pesanan: 'MAN-TEST123',
+              makanan: 'Tinutuan',
+              jumlah_porsi: 2,
+              total_harga: 50000,
+              metode_pembayaran: 'COD',
+              status: 'Diproses',
+              alasan_penolakan: null,
+            }],
+          };
+        }
+        if (kode === 'MAN-TOLAK01') {
+          return {
+            rows: [{
+              kode_pesanan: 'MAN-TOLAK01',
+              makanan: 'Tinutuan',
+              jumlah_porsi: 1,
+              total_harga: 25000,
+              metode_pembayaran: 'Transfer ATM',
+              status: 'Ditolak',
+              alasan_penolakan: 'Bukti transfer tidak valid.',
+            }],
+          };
+        }
+        return { rows: [] };
+      }
       if (sql.includes('INSERT INTO pesanan')) return { rows: [{
         id_pesanan: 11, kode_pesanan: 'MAN-TEST123', nama_pelanggan: 'Ayu',
         makanan: 'Tinutuan', jumlah_porsi: 2, total_harga: 50000,
@@ -60,5 +90,33 @@ describe('API integration: chat and order routes', () => {
     expect(response.status).toBe(201);
     expect(response.body.data).toMatchObject({ nama_pelanggan: 'Ayu', makanan: 'Tinutuan', total_harga: 50000 });
     expect(query).toHaveBeenCalledWith(expect.stringContaining('INSERT INTO pesanan'), expect.arrayContaining(['Ayu', 'Tinutuan', 2, expect.any(String), 'Manado', 50000]));
+  });
+
+  it('checks order status directly inside chat for valid, rejected, and unknown codes (US-04)', async () => {
+    const found = await request(app).post('/api/chat').send({ message: 'MAN-TEST123' });
+    expect(found.status).toBe(200);
+    expect(found.body.reply).toContain('Status pesanan MAN-TEST123: Diproses.');
+
+    const rejected = await request(app).post('/api/chat').send({ message: 'cek status MAN-TOLAK01' });
+    expect(rejected.status).toBe(200);
+    expect(rejected.body.reply).toContain('Status pesanan MAN-TOLAK01: Ditolak.');
+    expect(rejected.body.reply).toContain('Bukti transfer tidak valid.');
+
+    const missing = await request(app).post('/api/chat').send({ message: 'MAN-TIDAKADA' });
+    expect(missing.status).toBe(200);
+    expect(missing.body.reply).toBe('Kode pesanan tidak ditemukan.');
+  });
+
+  it('answers delivery area FAQ even when a dish name is mentioned and falls back locally if Gemini fails (US-01)', async () => {
+    const areaRes = await request(app).post('/api/chat').send({ message: 'area antar tinutuan ke mana?' });
+    expect(areaRes.status).toBe(200);
+    expect(areaRes.body.reply).toMatch(/Manado/i);
+    expect(fetch).not.toHaveBeenCalled();
+
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('network down')));
+    const fallbackRes = await request(app).post('/api/chat').send({ message: 'harga Tinutuan berapa?' });
+    expect(fallbackRes.status).toBe(200);
+    expect(fallbackRes.body.reply).toContain('Tinutuan');
+    expect(fallbackRes.body.reply).toContain('Rp');
   });
 });
