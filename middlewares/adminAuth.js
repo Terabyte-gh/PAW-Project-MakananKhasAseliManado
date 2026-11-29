@@ -44,6 +44,15 @@ function requireAdmin(req, res, next) {
   next();
 }
 
+function requireAdminPage(req, res, next) {
+  const session = sessionFor(req);
+  if (!session) {
+    return res.redirect('/admin/login');
+  }
+  req.admin = true;
+  next();
+}
+
 function viewAdmin(req, res, next) {
   const session = sessionFor(req);
   res.locals.isAdmin = Boolean(session);
@@ -75,4 +84,4 @@ function verifyPassword(password, encoded) {
   return crypto.timingSafeEqual(actual, Buffer.from(expected, 'hex'));
 }
 
-module.exports = { requireAdmin, viewAdmin, createSession, destroySession, verifyPassword };
+module.exports = { requireAdmin, requireAdminPage, viewAdmin, createSession, destroySession, verifyPassword };
