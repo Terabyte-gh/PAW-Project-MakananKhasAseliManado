@@ -1,3 +1,5 @@
+const fs = require('fs');
+const path = require('path');
 const config = require('../config/config');
 const { searchMakananForChat } = require('../models/makananModel');
 const { jawabTentangMakanan } = require('../services/gemini.service');
@@ -183,10 +185,57 @@ async function deleteProduk(req, res) {
   });
 }
 
+const MAX_BUKTI_BYTES = 2 * 1024 * 1024;
+const BUKTI_DIR = path.join(__dirname, '..', 'public', 'uploads', 'bukti');
+
+function normalisasiMetodePembayaran(raw) {
+  const teks = String(raw || 'COD').trim().toLocaleLowerCase('id-ID');
+  if (teks === 'cod' || teks === 'cash on delivery') return 'COD';
+  if (teks === 'transfer atm' || teks === 'transfer_atm' || teks === 'atm') return 'Transfer ATM';
+  return null;
+}
+
+function parseAndValidateBukti(dataUrl) {
+  const raw = String(dataUrl || '').trim();
+  if (!raw) {
+    return { error: 'Bukti pembayaran wajib diunggah untuk metode Transfer ATM.' };
+  }
+  const match = raw.match(/^data:image\/(jpeg|jpg|png|webp);base64,([A-Za-z0-9+/=\s]+)$/i);
+  if (!match) {
+    return { error: 'Format bukti pembayaran harus berupa gambar JPG, PNG, atau WEBP yang valid.' };
+  }
+  const buffer = Buffer.from(match[2].replace(/\s+/g, ''), 'base64');
+  if (buffer.length === 0) {
+    return { error: 'File bukti pembayaran kosong.' };
+  }
+  if (buffer.length > MAX_BUKTI_BYTES) {
+    return { error: 'Ukuran bukti pembayaran maksimal 2 MB.' };
+  }
+
+  const isJpeg = buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
+  const isPng = buffer.length >= 8
+    && buffer.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+  const isWebp = buffer.length >= 12
+    && buffer.subarray(0, 4).toString('ascii') === 'RIFF'
+    && buffer.subarray(8, 12).toString('ascii') === 'WEBP';
+
+  if (!isJpeg && !isPng && !isWebp) {
+    return { error: 'Format bukti pembayaran harus berupa gambar JPG, PNG, atau WEBP yang valid.' };
+  }
+
+  const ext = isPng ? 'png' : (isWebp ? 'webp' : 'jpg');
+  return { buffer, ext };
+}
+
+function simpanFileBukti(kode, { buffer, ext }) {
+  fs.mkdirSync(BUKTI_DIR, { recursive: true });
+  const filename = `bukti-${kode.toLowerCase()}-${crypto.randomBytes(4).toString('hex')}.${ext}`;
+  fs.writeFileSync(path.join(BUKTI_DIR, filename), buffer);
+  return `/uploads/bukti/${filename}`;
+}
+
 async function createPesanan(req, res) {
   const nama = String(req.body?.nama || '').trim();
-  const idMakanan = String(req.body?.id_makanan || '').trim();
-  const jumlah = Number(req.body?.jumlah);
   const tanggal = String(req.body?.tanggal_acara || '').trim();
   const alamat = String(req.body?.alamat || '').trim();
   const latitudeRaw = req.body?.latitude;
@@ -196,26 +245,141 @@ async function createPesanan(req, res) {
   const hasLongitude = longitudeRaw !== undefined && longitudeRaw !== null && longitudeRaw !== '';
   const latitude = !lokasiManual && hasLatitude ? Number(latitudeRaw) : null;
   const longitude = !lokasiManual && hasLongitude ? Number(longitudeRaw) : null;
-  if (!nama || nama.length > 100 || !idValid(idMakanan) || !Number.isInteger(jumlah) || jumlah < 1 || jumlah > 10000 || !alamat || alamat.length > 500 || !/^\d{4}-\d{2}-\d{2}$/.test(tanggal) || (!lokasiManual && (!hasLatitude || !hasLongitude)) || (!lokasiManual && (hasLatitude !== hasLongitude || !Number.isFinite(latitude) || !Number.isFinite(longitude) || latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180))) {
+
+  const isCartPayload = Array.isArray(req.body?.items);
+  let requestedItems = [];
+  if (isCartPayload) {
+    if (req.body.items.length === 0 || req.body.items.length > 20) {
+      return res.status(400).json({ status: 'error', message: 'Pilih minimal 1 menu di keranjang (maksimal 20 item).' });
+    }
+    const mergedMap = new Map();
+    for (const entry of req.body.items) {
+      const idItem = String(entry?.id_makanan ?? '').trim();
+      const qtyItem = Number(entry?.jumlah);
+      const noteItem = String(entry?.catatan || '').trim();
+      if (!idValid(idItem) || !Number.isInteger(qtyItem) || qtyItem < 1 || qtyItem > 10000 || noteItem.length > 160) {
+        return res.status(400).json({ status: 'error', message: 'Nama, menu, jumlah porsi, tanggal, dan alamat harus diisi dengan benar.' });
+      }
+      const prev = mergedMap.get(idItem);
+      if (prev) {
+        prev.jumlah += qtyItem;
+        if (noteItem) prev.catatan = prev.catatan ? `${prev.catatan}; ${noteItem}`.slice(0, 160) : noteItem;
+      } else {
+        mergedMap.set(idItem, { id_makanan: idItem, jumlah: qtyItem, catatan: noteItem });
+      }
+    }
+    requestedItems = Array.from(mergedMap.values());
+  } else {
+    const idMakanan = String(req.body?.id_makanan || '').trim();
+    const jumlah = Number(req.body?.jumlah);
+    const catatanSingle = String(req.body?.catatan || '').trim();
+    if (!idValid(idMakanan) || !Number.isInteger(jumlah) || jumlah < 1 || jumlah > 10000 || catatanSingle.length > 500) {
+      return res.status(400).json({ status: 'error', message: 'Nama, menu, jumlah porsi, tanggal, dan alamat harus diisi dengan benar.' });
+    }
+    requestedItems = [{ id_makanan: idMakanan, jumlah, catatan: catatanSingle }];
+  }
+
+  if (
+    !nama || nama.length > 100
+    || !alamat || alamat.length > 500
+    || !/^\d{4}-\d{2}-\d{2}$/.test(tanggal)
+    || (!lokasiManual && (!hasLatitude || !hasLongitude))
+    || (!lokasiManual && (hasLatitude !== hasLongitude || !Number.isFinite(latitude) || !Number.isFinite(longitude) || latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180))
+  ) {
     return res.status(400).json({ status: 'error', message: 'Nama, menu, jumlah porsi, tanggal, dan alamat harus diisi dengan benar.' });
   }
   if (lokasiManual && !/\bmanado\b/i.test(alamat)) {
     return res.status(400).json({ status: 'error', message: 'Untuk alamat manual, cantumkan kata "Manado" pada alamat.' });
   }
-  if (hasLatitude && jarakMeter(latitude, longitude, 1.482384, 124.840379) > 15000) {
+  if (!lokasiManual && hasLatitude && jarakMeter(latitude, longitude, 1.482384, 124.840379) > 15000) {
     return res.status(400).json({ status: 'error', message: 'Lokasi pengantaran harus berada di sekitar Manado.' });
   }
   const tanggalValid = new Date(`${tanggal}T00:00:00Z`);
   if (Number.isNaN(tanggalValid.getTime()) || tanggalValid.toISOString().slice(0, 10) !== tanggal) {
     return res.status(400).json({ status: 'error', message: 'Tanggal acara tidak valid.' });
   }
-  const makanan = await getMakananById(idMakanan);
-  if (!makanan) return res.status(404).json({ status: 'error', message: 'Menu tidak ditemukan.' });
+
+  const metodePembayaran = normalisasiMetodePembayaran(req.body?.metode_pembayaran);
+  if (!metodePembayaran) {
+    return res.status(400).json({ status: 'error', message: 'Metode pembayaran harus COD atau Transfer ATM.' });
+  }
+
+  let parsedBukti = null;
+  if (metodePembayaran === 'Transfer ATM') {
+    const hasilBukti = parseAndValidateBukti(req.body?.bukti_pembayaran_data);
+    if (hasilBukti.error) {
+      return res.status(400).json({ status: 'error', message: hasilBukti.error });
+    }
+    parsedBukti = hasilBukti;
+  }
+
+  let ringkasanMakanan = '';
+  let jumlahTotal = 0;
+  let totalHarga = 0;
+  let catatanGabungan = null;
+
+  if (isCartPayload) {
+    const semuaMakanan = await getAllMakanan();
+    const byId = new Map(semuaMakanan.map((row) => [String(row.id_makanan), row]));
+    const resolved = [];
+    for (const item of requestedItems) {
+      const found = byId.get(item.id_makanan);
+      if (!found) {
+        return res.status(404).json({ status: 'error', message: 'Menu tidak ditemukan.' });
+      }
+      const stokTersedia = Number(found.stok);
+      if (Number.isFinite(stokTersedia) && stokTersedia < item.jumlah) {
+        return res.status(400).json({
+          status: 'error',
+          message: stokTersedia <= 0
+            ? `Stok ${found.makanan} sedang habis.`
+            : `Stok ${found.makanan} tidak mencukupi (tersisa ${stokTersedia} porsi).`,
+        });
+      }
+      resolved.push({
+        nama: found.makanan,
+        harga: Number(found.harga),
+        jumlah: item.jumlah,
+        catatan: item.catatan,
+      });
+    }
+    jumlahTotal = resolved.reduce((acc, item) => acc + item.jumlah, 0);
+    totalHarga = resolved.reduce((acc, item) => acc + item.harga * item.jumlah, 0);
+    ringkasanMakanan = resolved.length === 1
+      ? resolved[0].nama
+      : resolved.map((item) => `${item.nama} (${item.jumlah}x)`).join(', ');
+    const catatanParts = resolved
+      .filter((item) => item.catatan)
+      .map((item) => (resolved.length === 1 ? item.catatan : `${item.nama}: ${item.catatan}`));
+    const catatanUmum = String(req.body?.catatan || '').trim();
+    if (catatanUmum) catatanParts.push(catatanUmum);
+    catatanGabungan = catatanParts.length ? catatanParts.join(' | ').slice(0, 500) : null;
+  } else {
+    const single = requestedItems[0];
+    const makanan = await getMakananById(single.id_makanan);
+    if (!makanan) return res.status(404).json({ status: 'error', message: 'Menu tidak ditemukan.' });
+    ringkasanMakanan = makanan.makanan;
+    jumlahTotal = single.jumlah;
+    totalHarga = Number(makanan.harga) * single.jumlah;
+    catatanGabungan = single.catatan || null;
+  }
 
   const kode = `MAN-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+  const buktiPembayaran = parsedBukti ? simpanFileBukti(kode, parsedBukti) : null;
+
   const pesanan = await pesananModel.buatPesanan({
-    kode, nama, makanan: makanan.makanan, jumlah, tanggal, alamat, latitude, longitude,
-    total: Number(makanan.harga) * jumlah,
+    kode,
+    nama,
+    makanan: ringkasanMakanan,
+    jumlah: jumlahTotal,
+    tanggal,
+    alamat,
+    latitude,
+    longitude,
+    total: totalHarga,
+    metodePembayaran,
+    buktiPembayaran,
+    catatan: catatanGabungan,
   });
   res.status(201).json({ status: 'success', message: 'Pesanan berhasil dicatat.', data: pesanan });
 }
@@ -242,11 +406,18 @@ async function getPesanan(req, res) {
 
 async function updateStatusPesanan(req, res) {
   if (!idValid(req.params.id)) return res.status(400).json({ status: 'error', message: 'ID pesanan tidak valid.' });
-  const status = String(req.body?.status || '');
-  if (!['Baru', 'Diproses', 'Selesai'].includes(status)) {
-    return res.status(400).json({ status: 'error', message: 'Status harus Baru, Diproses, atau Selesai.' });
+  const status = String(req.body?.status || '').trim();
+  if (!['Baru', 'Diproses', 'Selesai', 'Ditolak'].includes(status)) {
+    return res.status(400).json({ status: 'error', message: 'Status harus Baru, Diproses, Selesai, atau Ditolak.' });
   }
-  const pesanan = await pesananModel.updateStatusPesanan(req.params.id, status);
+  const alasanRaw = String(req.body?.alasan_penolakan || '').trim();
+  if (alasanRaw.length > 250) {
+    return res.status(400).json({ status: 'error', message: 'Alasan penolakan maksimal 250 karakter.' });
+  }
+  const alasanPenolakan = status === 'Ditolak'
+    ? (alasanRaw || 'Bukti pembayaran tidak valid.')
+    : null;
+  const pesanan = await pesananModel.updateStatusPesanan(req.params.id, status, alasanPenolakan);
   if (!pesanan) return res.status(404).json({ status: 'error', message: 'Pesanan tidak ditemukan.' });
   res.status(200).json({ status: 'success', data: pesanan });
 }
