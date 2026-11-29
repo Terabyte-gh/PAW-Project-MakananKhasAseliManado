@@ -2,6 +2,7 @@ const crypto = require('crypto');
 const auth = require('../middlewares/adminAuth');
 
 function loginPage(req, res) {
+  if (res.locals.isAdmin) return res.redirect('/admin');
   res.locals.loginError = req.query.error ? 'Username atau password salah.' : '';
   res.render('login', { appName: require('../config/config').appName });
 }
@@ -19,7 +20,7 @@ function login(req, res) {
 
   if (!userMatches || !passwordMatches) return res.redirect('/admin/login?error=1');
   auth.createSession(res);
-  res.redirect('/');
+  res.redirect('/admin');
 }
 
 function logout(req, res) {
