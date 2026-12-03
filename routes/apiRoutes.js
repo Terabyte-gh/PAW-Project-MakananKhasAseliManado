@@ -1,23 +1,30 @@
 const express = require('express');
 const apiController = require('../controllers/apiController');
 const { requireAdmin } = require('../middlewares/adminAuth');
+const { noStore } = require('../middlewares/securityHeaders');
+const {
+  chatRateLimiter,
+  orderCreateRateLimiter,
+  orderStatusRateLimiter,
+  publicCatalogRateLimiter,
+} = require('../middlewares/rateLimit');
 
 const router = express.Router();
 
 router.get('/status', apiController.getStatus);
-router.post('/chat', apiController.postChat);
-router.post('/pesanan', apiController.createPesanan);
-router.get('/pesanan/status/:kode', apiController.getStatusPesanan);
-router.get('/pesanan', requireAdmin, apiController.getPesanan);
-router.patch('/pesanan/:id/status', requireAdmin, apiController.updateStatusPesanan);
-router.get('/produk', apiController.getProduk);
-router.get('/produk/:id', apiController.getProdukById);
-router.post('/produk', requireAdmin, apiController.createProduk);
-router.put('/produk/:id', requireAdmin, apiController.updateProduk);
-router.delete('/produk/:id', requireAdmin, apiController.deleteProduk);
-router.get('/rekening', apiController.getRekening);
-router.post('/rekening', requireAdmin, apiController.createRekening);
-router.put('/rekening/:id', requireAdmin, apiController.updateRekening);
-router.delete('/rekening/:id', requireAdmin, apiController.deleteRekening);
+router.post('/chat', chatRateLimiter, apiController.postChat);
+router.post('/pesanan', noStore, orderCreateRateLimiter, apiController.createPesanan);
+router.get('/pesanan/status/:kode', noStore, orderStatusRateLimiter, apiController.getStatusPesanan);
+router.get('/pesanan', noStore, requireAdmin, apiController.getPesanan);
+router.patch('/pesanan/:id/status', noStore, requireAdmin, apiController.updateStatusPesanan);
+router.get('/produk', publicCatalogRateLimiter, apiController.getProduk);
+router.get('/produk/:id', publicCatalogRateLimiter, apiController.getProdukById);
+router.post('/produk', noStore, requireAdmin, apiController.createProduk);
+router.put('/produk/:id', noStore, requireAdmin, apiController.updateProduk);
+router.delete('/produk/:id', noStore, requireAdmin, apiController.deleteProduk);
+router.get('/rekening', publicCatalogRateLimiter, apiController.getRekening);
+router.post('/rekening', noStore, requireAdmin, apiController.createRekening);
+router.put('/rekening/:id', noStore, requireAdmin, apiController.updateRekening);
+router.delete('/rekening/:id', noStore, requireAdmin, apiController.deleteRekening);
 
 module.exports = router;
