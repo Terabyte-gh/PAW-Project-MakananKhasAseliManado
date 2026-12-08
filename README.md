@@ -9,7 +9,7 @@ Tech Stack
     Module System : CommonJS
 
 Struktur Project
-<img width="705" height="433" alt="image" src="https://github.com/user-attachments/assets/4f92bd95-87d2-4583-ae8b-cad9a9762198" />
+<img width="893" height="554" alt="image" src="https://github.com/user-attachments/assets/4025c564-fd0d-41b4-b098-7820e968856c" />
 
 
 Fitur Aplikasi
