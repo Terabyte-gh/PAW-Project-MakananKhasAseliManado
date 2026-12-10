@@ -9,7 +9,7 @@ module.exports = defineConfig({
     coverage: {
       provider: 'v8',
       reporter: 'text',
-      include: ['utils/**/*.js', 'models/**/*.js', 'controllers/apiController.js', 'services/**/*.js'],
+      include: ['utils/**/*.js', 'middlewares/**/*.js', 'models/**/*.js', 'controllers/apiController.js', 'controllers/authController.js', 'services/**/*.js'],
       exclude: ['**/node_modules/**'],
     },
   },
