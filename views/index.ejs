@@ -628,7 +628,7 @@ const endpoints = [
         toastTimer = setTimeout(() => toast.classList.remove('is-open'), 2400);
       };
 
-      const IS_ADMIN_USER = <%= isAdmin ? 'true' : 'false' %>;
+      const IS_ADMIN_USER = '<%= isAdmin ? "true" : "false" %>' === 'true';
       const COOLDOWN_PREFIX = 'manado_cooldown_v1_';
       const cooldownListeners = new Map();
       const cooldownTimers = new Map();

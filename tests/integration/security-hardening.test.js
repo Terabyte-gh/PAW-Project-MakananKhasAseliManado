@@ -476,10 +476,10 @@ describe('Security hardening integration suite', () => {
     }
 
     const guestHome = await request(app).get('/');
-    expect(guestHome.text).toContain('const IS_ADMIN_USER = false;');
+    expect(guestHome.text).toContain("const IS_ADMIN_USER = 'false' === 'true';");
     expect(guestHome.text).toContain('window.manadoCooldown');
 
     const adminHome = await request(app).get('/').set('Cookie', cookies);
-    expect(adminHome.text).toContain('const IS_ADMIN_USER = true;');
+    expect(adminHome.text).toContain("const IS_ADMIN_USER = 'true' === 'true';");
   });
 });
