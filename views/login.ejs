@@ -1,4 +1,8 @@
 <%- include('partials/head', { appName, pageTitle: 'Login Admin - ' + appName }) %>
+<%
+const initialLockSeconds = typeof loginLockSeconds !== 'undefined' ? Number(loginLockSeconds) || 0 : 0;
+const initialBlockedUntil = typeof loginBlockedUntil !== 'undefined' ? Number(loginBlockedUntil) || 0 : 0;
+%>
   <header class="site-header">
     <nav class="container site-nav" aria-label="Navigasi utama">
       <a href="/" class="brand-wordmark"><%= appName %></a>
@@ -18,11 +22,11 @@
             <p class="modal-subtitle">Masuk untuk mengelola katalog hidangan dan memantau pesanan.</p>
           </div>
 
-          <% if (loginError) { %>
-            <p role="alert" class="alert-error alert-error--flush"><%= loginError %></p>
-          <% } %>
+          <p id="login-page-error" role="alert" class="alert-error alert-error--flush" <%= loginError ? '' : 'hidden' %>><%= loginError %></p>
 
-          <form action="/admin/login" method="post" class="modal-form">
+          <form id="form-login-page" action="/admin/login" method="post" class="modal-form"
+            data-lock-seconds="<%= initialLockSeconds %>"
+            data-blocked-until="<%= initialBlockedUntil %>">
             <div>
               <label for="username" class="field-label">Username</label>
               <input id="username" name="username" autocomplete="username" required maxlength="100"
@@ -37,11 +41,86 @@
             </div>
             <div class="modal-actions modal-actions--split">
               <a href="/" class="btn btn-secondary">Batal</a>
-              <button type="submit" class="btn btn-primary">Masuk Dapur Admin</button>
+              <button type="submit" id="btn-submit-login-page" class="btn btn-primary" <%= initialLockSeconds > 0 ? 'disabled' : '' %>>Masuk Dapur Admin</button>
             </div>
           </form>
         </div>
       </div>
     </div>
   </main>
+
+  <script nonce="<%= typeof cspNonce !== 'undefined' ? cspNonce : '' %>">
+    (function () {
+      const form = document.getElementById('form-login-page');
+      const btn = document.getElementById('btn-submit-login-page');
+      const errBox = document.getElementById('login-page-error');
+      if (!form || !btn) return;
+
+      const STORAGE_KEY = 'manado_cooldown_v1_admin-login';
+      const serverSecs = Number(form.dataset.lockSeconds) || 0;
+      const serverUntil = Number(form.dataset.blockedUntil) || 0;
+
+      function formatClock(totalSeconds) {
+        const safe = Math.max(0, Math.ceil(Number(totalSeconds) || 0));
+        const hours = Math.floor(safe / 3600);
+        const mins = Math.floor((safe % 3600) / 60);
+        const secs = safe % 60;
+        const pad = (n) => String(n).padStart(2, '0');
+        return hours > 0 ? `${hours}:${pad(mins)}:${pad(secs)}` : `${pad(mins)}:${pad(secs)}`;
+      }
+
+      function readUntil() {
+        let localUntil = 0;
+        try {
+          localUntil = Number(localStorage.getItem(STORAGE_KEY) || 0);
+        } catch (_) {}
+        const fromServer = serverUntil > Date.now()
+          ? serverUntil
+          : (serverSecs > 0 ? Date.now() + (serverSecs * 1000) : 0);
+        const until = Math.max(localUntil, fromServer);
+        if (until > Date.now()) {
+          try { localStorage.setItem(STORAGE_KEY, String(until)); } catch (_) {}
+          return until;
+        }
+        try { localStorage.removeItem(STORAGE_KEY); } catch (_) {}
+        return 0;
+      }
+
+      let activeUntil = readUntil();
+      let timerId = null;
+
+      function renderLock() {
+        const remaining = activeUntil > Date.now() ? Math.ceil((activeUntil - Date.now()) / 1000) : 0;
+        if (remaining > 0) {
+          btn.disabled = true;
+          btn.textContent = `Tunggu ${formatClock(remaining)}`;
+          if (errBox) {
+            errBox.textContent = 'Too many requests, try again later.';
+            errBox.hidden = false;
+          }
+          return true;
+        }
+        btn.disabled = false;
+        btn.textContent = 'Masuk Dapur Admin';
+        activeUntil = 0;
+        try { localStorage.removeItem(STORAGE_KEY); } catch (_) {}
+        if (timerId) {
+          clearInterval(timerId);
+          timerId = null;
+        }
+        return false;
+      }
+
+      if (renderLock()) {
+        timerId = setInterval(renderLock, 1000);
+      }
+
+      form.addEventListener('submit', (event) => {
+        if (activeUntil > Date.now()) {
+          event.preventDefault();
+          renderLock();
+        }
+      });
+    })();
+  </script>
 <%- include('partials/footer', { appName }) %>

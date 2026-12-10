@@ -91,7 +91,7 @@ const countByStatus = {
                         <% } else { %>
                           <span class="chip chip-neutral"><%= item.metode_pembayaran || 'COD' %></span>
                         <% } %>
-                        <% if (item.bukti_pembayaran) { %>
+                        <% if (item.bukti_pembayaran && isSafeBuktiPath(item.bukti_pembayaran)) { %>
                           <button type="button"
                             class="order-proof-btn"
                             data-open-proof
@@ -109,9 +109,10 @@ const countByStatus = {
                     <td class="order-address-cell">
                       <div class="mono"><%= new Date(item.tanggal_acara).toLocaleDateString('id-ID') %></div>
                       <div class="order-note-text"><%= item.alamat %></div>
-                      <% if (item.latitude != null && item.longitude != null) { %>
+                      <% const latNum = Number(item.latitude); const lonNum = Number(item.longitude); %>
+                      <% if (item.latitude != null && item.longitude != null && Number.isFinite(latNum) && Number.isFinite(lonNum)) { %>
                         <a class="order-map-link" target="_blank" rel="noopener noreferrer"
-                          href="https://www.openstreetmap.org/?mlat=<%= item.latitude %>&mlon=<%= item.longitude %>#map=17/<%= item.latitude %>/<%= item.longitude %>">
+                          href="https://www.openstreetmap.org/?mlat=<%= latNum %>&mlon=<%= lonNum %>#map=17/<%= latNum %>/<%= lonNum %>">
                           Lihat titik di peta
                         </a>
                       <% } %>
@@ -285,6 +286,7 @@ const countByStatus = {
 
         <div class="admin-logout-row">
           <form action="/admin/logout" method="post" class="nav-auth-form">
+            <input type="hidden" name="_csrf" value="<%= csrfToken %>">
             <button type="submit" class="btn btn-secondary">Logout Admin</button>
           </form>
         </div>
@@ -463,7 +465,7 @@ const countByStatus = {
 
   <div id="app-toast" role="status" aria-live="polite" class="app-toast t-toast"></div>
 
-  <script>
+  <script nonce="<%= typeof cspNonce !== 'undefined' ? cspNonce : '' %>">
     (function () {
       const CSRF_TOKEN = '<%= csrfToken %>';
       const closeMs = parseFloat(
@@ -608,6 +610,13 @@ const countByStatus = {
         closeModal(buktiBackdrop, buktiDialog, proofTrigger);
       }
 
+      const BLANK_PROOF_IMG = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+      function isSafeProofUrl(url) {
+        return typeof url === 'string'
+          && /^\/uploads\/bukti\/[a-z0-9][a-z0-9._-]{0,120}\.(jpg|jpeg|png|webp)$/i.test(url)
+          && !url.includes('..');
+      }
+
       document.querySelectorAll('[data-open-proof]').forEach((btn) => {
         btn.addEventListener('click', () => {
           proofTrigger = btn;
@@ -621,8 +630,10 @@ const countByStatus = {
           proofKode.textContent = btn.dataset.kode || '-';
           proofNama.textContent = btn.dataset.nama || '-';
           proofTotal.textContent = btn.dataset.total || '-';
-          proofImg.src = btn.dataset.proofUrl || '';
-          proofRawLink.href = btn.dataset.proofUrl || '#';
+          const safeUrl = isSafeProofUrl(btn.dataset.proofUrl) ? btn.dataset.proofUrl : '';
+          proofImg.src = safeUrl || BLANK_PROOF_IMG;
+          proofRawLink.href = safeUrl || '#';
+          proofRawLink.hidden = !safeUrl;
           btnBuktiTolak.hidden = currentProofOrder.status === 'Ditolak';
           btnBuktiProses.hidden = currentProofOrder.status === 'Diproses' || currentProofOrder.status === 'Selesai';
           openModal(buktiBackdrop, buktiDialog);

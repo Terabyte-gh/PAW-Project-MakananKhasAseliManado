@@ -60,6 +60,7 @@ const endpoints = [
         <% if (isAdmin) { %>
           <a href="/admin" class="nav-link">Panel Admin</a>
           <form action="/admin/logout" method="post" class="nav-auth-form">
+            <input type="hidden" name="_csrf" value="<%= csrfToken %>">
             <button type="submit" class="nav-auth-btn">Logout Admin</button>
           </form>
         <% } else { %>
@@ -89,6 +90,7 @@ const endpoints = [
       <% if (isAdmin) { %>
         <a href="/admin" class="nav-link">Panel Admin</a>
         <form action="/admin/logout" method="post" class="nav-auth-form">
+          <input type="hidden" name="_csrf" value="<%= csrfToken %>">
           <button type="submit" class="nav-auth-btn">Logout Admin</button>
         </form>
       <% } else { %>
@@ -588,7 +590,7 @@ const endpoints = [
 
   <div id="app-toast" role="status" aria-live="polite" class="app-toast t-toast"></div>
 
-  <script>
+  <script nonce="<%= typeof cspNonce !== 'undefined' ? cspNonce : '' %>">
     (function () {
       const heroBlock = document.getElementById('hero-stagger');
       if (heroBlock) {
@@ -624,6 +626,108 @@ const endpoints = [
         toast.classList.add('is-open');
         if (toastTimer) clearTimeout(toastTimer);
         toastTimer = setTimeout(() => toast.classList.remove('is-open'), 2400);
+      };
+
+      const IS_ADMIN_USER = <%= isAdmin ? 'true' : 'false' %>;
+      const COOLDOWN_PREFIX = 'manado_cooldown_v1_';
+      const cooldownListeners = new Map();
+      const cooldownTimers = new Map();
+
+      function readCooldownUntil(scope) {
+        if (IS_ADMIN_USER) return 0;
+        try {
+          const until = Number(localStorage.getItem(`${COOLDOWN_PREFIX}${scope}`) || 0);
+          if (!Number.isFinite(until) || until <= Date.now()) {
+            localStorage.removeItem(`${COOLDOWN_PREFIX}${scope}`);
+            return 0;
+          }
+          return until;
+        } catch (_) {
+          return 0;
+        }
+      }
+
+      function writeCooldownUntil(scope, until) {
+        if (IS_ADMIN_USER) return;
+        try {
+          if (until > Date.now()) {
+            localStorage.setItem(`${COOLDOWN_PREFIX}${scope}`, String(until));
+          } else {
+            localStorage.removeItem(`${COOLDOWN_PREFIX}${scope}`);
+          }
+        } catch (_) {}
+      }
+
+      function remainingCooldownSeconds(scope) {
+        const until = readCooldownUntil(scope);
+        return until > Date.now() ? Math.ceil((until - Date.now()) / 1000) : 0;
+      }
+
+      function formatCooldownClock(totalSeconds) {
+        const safe = Math.max(0, Math.ceil(Number(totalSeconds) || 0));
+        const hours = Math.floor(safe / 3600);
+        const mins = Math.floor((safe % 3600) / 60);
+        const secs = safe % 60;
+        const pad = (n) => String(n).padStart(2, '0');
+        return hours > 0 ? `${hours}:${pad(mins)}:${pad(secs)}` : `${pad(mins)}:${pad(secs)}`;
+      }
+
+      function notifyCooldownScope(scope) {
+        const secs = remainingCooldownSeconds(scope);
+        const listeners = cooldownListeners.get(scope);
+        if (listeners) {
+          listeners.forEach((fn) => fn(secs));
+        }
+        if (secs <= 0 && cooldownTimers.has(scope)) {
+          clearInterval(cooldownTimers.get(scope));
+          cooldownTimers.delete(scope);
+        }
+      }
+
+      function ensureCooldownTicker(scope) {
+        if (cooldownTimers.has(scope) || remainingCooldownSeconds(scope) <= 0) return;
+        const id = setInterval(() => notifyCooldownScope(scope), 1000);
+        cooldownTimers.set(scope, id);
+      }
+
+      if (IS_ADMIN_USER) {
+        try {
+          ['order-status', 'chat', 'order-create', 'catalog', 'admin-login'].forEach((scope) => {
+            localStorage.removeItem(`${COOLDOWN_PREFIX}${scope}`);
+          });
+        } catch (_) {}
+      }
+
+      window.manadoCooldown = {
+        remaining: remainingCooldownSeconds,
+        formatClock: formatCooldownClock,
+        clear(scope) {
+          try { localStorage.removeItem(`${COOLDOWN_PREFIX}${scope}`); } catch (_) {}
+          notifyCooldownScope(scope);
+        },
+        start(scope, retryAfterSeconds, blockedUntil) {
+          if (IS_ADMIN_USER && scope !== 'admin-login') return 0;
+          const secs = Math.max(1, Math.ceil(Number(retryAfterSeconds) || 60));
+          const until = Number.isFinite(Number(blockedUntil)) && Number(blockedUntil) > Date.now()
+            ? Number(blockedUntil)
+            : Date.now() + (secs * 1000);
+          writeCooldownUntil(scope, until);
+          notifyCooldownScope(scope);
+          ensureCooldownTicker(scope);
+          return Math.ceil((until - Date.now()) / 1000);
+        },
+        startFromResponse(scope, response, result) {
+          const headerRetry = response && response.headers ? Number(response.headers.get('Retry-After')) : 0;
+          const secs = Number(result?.retryAfterSeconds) || headerRetry || 60;
+          return this.start(scope, secs, result?.blockedUntil);
+        },
+        subscribe(scope, listener) {
+          if (!cooldownListeners.has(scope)) cooldownListeners.set(scope, new Set());
+          cooldownListeners.get(scope).add(listener);
+          const secs = remainingCooldownSeconds(scope);
+          listener(secs);
+          if (secs > 0) ensureCooldownTicker(scope);
+        },
       };
 
       document.querySelectorAll('[data-copy-path]').forEach((btn) => {
@@ -679,7 +783,7 @@ const endpoints = [
     })();
   </script>
 
-  <script>
+  <script nonce="<%= typeof cspNonce !== 'undefined' ? cspNonce : '' %>">
     (function () {
       const track = document.getElementById('galeri-track');
       const prev = document.querySelector('[data-galeri="prev"]');
@@ -742,129 +846,7 @@ const endpoints = [
     })();
   </script>
 
-  <script>
-    (function () {
-      const backdrop = document.getElementById('modal-produk');
-      const dialog = document.getElementById('modal-produk-dialog');
-      const form = document.getElementById('form-produk');
-      const judul = document.getElementById('modal-judul');
-      const errorBox = document.getElementById('form-error');
-      const btnTambah = document.getElementById('btn-tambah');
-      const btnTambahEmpty = document.getElementById('btn-tambah-empty');
-      const btnSimpan = document.getElementById('btn-simpan-produk');
-      if (!backdrop || !dialog || !form) return;
-
-      const closeMs = parseFloat(
-        getComputedStyle(document.documentElement).getPropertyValue('--modal-close-dur')
-      ) || 150;
-      let lastTrigger = null;
-
-      function bukaModal(produk, triggerEl) {
-        lastTrigger = triggerEl || document.activeElement;
-        form.reset();
-        errorBox.hidden = true;
-        form.elements.id.value = produk ? produk.id : '';
-        form.elements.makanan.value = produk ? produk.makanan : '';
-        form.elements.harga.value = produk ? produk.harga : '';
-        form.elements.stok.value = produk ? produk.stok : '';
-        form.elements.deskripsi.value = produk ? produk.deskripsi : '';
-        judul.textContent = produk ? 'Edit Produk' : 'Tambah Produk';
-
-        backdrop.hidden = false;
-        dialog.classList.remove('is-closing');
-        void dialog.offsetWidth;
-        backdrop.classList.add('is-open');
-        dialog.classList.add('is-open');
-        form.elements.makanan.focus();
-      }
-
-      function tutupModal() {
-        backdrop.classList.remove('is-open');
-        dialog.classList.remove('is-open');
-        dialog.classList.add('is-closing');
-        setTimeout(() => {
-          dialog.classList.remove('is-closing');
-          backdrop.hidden = true;
-          if (lastTrigger && typeof lastTrigger.focus === 'function') lastTrigger.focus();
-        }, closeMs);
-      }
-
-      if (btnTambah) btnTambah.addEventListener('click', () => bukaModal(null, btnTambah));
-      if (btnTambahEmpty) btnTambahEmpty.addEventListener('click', () => bukaModal(null, btnTambahEmpty));
-      document.getElementById('btn-tutup').addEventListener('click', tutupModal);
-      document.getElementById('btn-batal').addEventListener('click', tutupModal);
-
-      backdrop.addEventListener('click', (event) => {
-        if (event.target === backdrop) tutupModal();
-      });
-
-      document.addEventListener('keydown', (event) => {
-        if (event.key === 'Escape' && !backdrop.hidden) tutupModal();
-      });
-
-      document.querySelectorAll('[data-edit]').forEach((tombol) => {
-        tombol.addEventListener('click', () => bukaModal(tombol.dataset, tombol));
-      });
-
-      form.addEventListener('submit', async (event) => {
-        event.preventDefault();
-        errorBox.hidden = true;
-        btnSimpan.disabled = true;
-        btnSimpan.textContent = 'Menyimpan...';
-
-        const data = Object.fromEntries(new FormData(form));
-        const id = data.id;
-        delete data.id;
-
-        try {
-          const response = await fetch(id ? `/api/produk/${id}` : '/api/produk', {
-            method: id ? 'PUT' : 'POST',
-            headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': '<%= csrfToken %>' },
-            body: JSON.stringify(data),
-          });
-          const hasil = await response.json();
-
-          if (!response.ok) {
-            errorBox.textContent = hasil.message || 'Gagal menyimpan produk.';
-            errorBox.hidden = false;
-            return;
-          }
-
-          window.location.href = '/admin';
-        } catch (_) {
-          errorBox.textContent = 'Tidak bisa menghubungi server. Periksa koneksi lalu coba simpan lagi.';
-          errorBox.hidden = false;
-        } finally {
-          btnSimpan.disabled = false;
-          btnSimpan.textContent = 'Simpan';
-        }
-      });
-
-      document.querySelectorAll('[data-hapus]').forEach((tombol) => {
-        tombol.addEventListener('click', async () => {
-          if (!confirm(`Hapus "${tombol.dataset.makanan}" dari daftar menu?`)) return;
-
-          try {
-            const response = await fetch(`/api/produk/${tombol.dataset.id}`, {
-              method: 'DELETE',
-              headers: { 'X-CSRF-Token': '<%= csrfToken %>' },
-            });
-
-            if (!response.ok) {
-              window.showNusantaraToast('Gagal menghapus produk.');
-              return;
-            }
-
-            window.location.reload();
-          } catch (_) {
-            window.showNusantaraToast('Tidak bisa menghubungi server.');
-          }
-        });
-      });
-    })();
-  </script>
-
-  <script>
+  <script nonce="<%= typeof cspNonce !== 'undefined' ? cspNonce : '' %>">
     (function () {
       const formCek = document.getElementById('form-cek-pesanan');
       const wrap = document.getElementById('kode-input-wrap');
@@ -936,8 +918,47 @@ const endpoints = [
       }
 
       if (formCek) {
+        let isCheckingStatus = false;
+
+        function syncCekButton(waitSecs) {
+          if (!btnCek) return;
+          if (isCheckingStatus) {
+            btnCek.disabled = true;
+            btnCek.textContent = 'Memeriksa...';
+            return;
+          }
+          if (waitSecs > 0) {
+            btnCek.disabled = true;
+            btnCek.textContent = `Tunggu ${window.manadoCooldown.formatClock(waitSecs)}`;
+            if (wrap._revertTimer) {
+              clearTimeout(wrap._revertTimer);
+              wrap._revertTimer = null;
+            }
+            if (errorMsg) errorMsg.textContent = 'Too many requests, try again later.';
+            if (wrap) wrap.classList.add('is-error');
+            if (inputKode) inputKode.classList.add('is-error');
+            if (boxHasil) boxHasil.classList.add('is-not-found');
+            if (hasilCek && hasilCek.textContent !== 'Too many requests, try again later.') {
+              hasilCek.textContent = 'Too many requests, try again later.';
+            }
+          } else {
+            btnCek.disabled = false;
+            btnCek.textContent = 'Cek Status';
+          }
+        }
+
+        if (window.manadoCooldown) {
+          window.manadoCooldown.subscribe('order-status', syncCekButton);
+        }
+
         formCek.addEventListener('submit', async (event) => {
           event.preventDefault();
+          const waitSecs = window.manadoCooldown ? window.manadoCooldown.remaining('order-status') : 0;
+          if (waitSecs > 0) {
+            syncCekButton(waitSecs);
+            return;
+          }
+
           const kode = String(inputKode.value || '').trim();
           if (wrap._revertTimer) {
             clearTimeout(wrap._revertTimer);
@@ -957,14 +978,27 @@ const endpoints = [
             return;
           }
 
-          btnCek.disabled = true;
-          btnCek.textContent = 'Memeriksa...';
+          isCheckingStatus = true;
+          syncCekButton(0);
           swapStatusText('Memeriksa kode pesanan di dapur...');
 
           try {
             const response = await fetch(`/api/pesanan/status/${encodeURIComponent(kode)}`);
             const result = await response.json();
-            if (response.ok && result.data) {
+            if (response.status === 429) {
+              const pesan = result.message || 'Too many requests, try again later.';
+              boxHasil.classList.add('is-not-found');
+              triggerShakeError(pesan);
+              if (wrap._revertTimer) {
+                clearTimeout(wrap._revertTimer);
+                wrap._revertTimer = null;
+              }
+              swapStatusText(pesan);
+              if (window.manadoCooldown) {
+                window.manadoCooldown.startFromResponse('order-status', response, result);
+              }
+              if (typeof window.showNusantaraToast === 'function') window.showNusantaraToast(pesan);
+            } else if (response.ok && result.data) {
               const ditolak = result.data.status === 'Ditolak';
               boxHasil.classList.add(ditolak ? 'is-not-found' : 'is-found');
               swapStatusText(`Pesanan ${result.data.kode_pesanan}: ${result.data.status}`);
@@ -999,48 +1033,15 @@ const endpoints = [
             triggerShakeError('Tidak bisa menghubungi server.');
             swapStatusText('Tidak bisa menghubungi server. Coba periksa koneksi lalu ulangi.');
           } finally {
-            btnCek.disabled = false;
-            btnCek.textContent = 'Cek Status';
+            isCheckingStatus = false;
+            syncCekButton(window.manadoCooldown ? window.manadoCooldown.remaining('order-status') : 0);
           }
         });
       }
-
-      const hasilUpdate = document.getElementById('hasil-update-status');
-      document.querySelectorAll('[data-form-status]').forEach((form) => {
-        form.addEventListener('submit', async (event) => {
-          event.preventDefault();
-          const submitBtn = form.querySelector('button[type="submit"]');
-          const status = new FormData(form).get('status');
-          if (submitBtn) {
-            submitBtn.disabled = true;
-            submitBtn.textContent = 'Menyimpan...';
-          }
-          try {
-            const response = await fetch(`/api/pesanan/${form.dataset.id}/status`, {
-              method: 'PATCH',
-              headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': '<%= csrfToken %>' },
-              body: JSON.stringify({ status }),
-            });
-            const result = await response.json();
-            if (!response.ok) {
-              if (hasilUpdate) hasilUpdate.textContent = result.message || 'Gagal memperbarui status pesanan.';
-              return;
-            }
-            window.location.reload();
-          } catch (_) {
-            if (hasilUpdate) hasilUpdate.textContent = 'Tidak bisa menghubungi server.';
-          } finally {
-            if (submitBtn) {
-              submitBtn.disabled = false;
-              submitBtn.textContent = 'Simpan';
-            }
-          }
-        });
-      });
     })();
   </script>
 
-  <script>
+  <script nonce="<%= typeof cspNonce !== 'undefined' ? cspNonce : '' %>">
     (function () {
       const panel = document.getElementById('chatbot-panel');
       const toggle = document.getElementById('chat-toggle');
@@ -1320,6 +1321,11 @@ const endpoints = [
       }
 
       async function kirimPesanan() {
+        const orderWait = window.manadoCooldown ? window.manadoCooldown.remaining('order-create') : 0;
+        if (orderWait > 0) {
+          tambahPesan(`Terlalu banyak percobaan pemesanan. Tunggu ${window.manadoCooldown.formatClock(orderWait)} sebelum mencoba lagi.`, false);
+          return;
+        }
         try {
           const response = await fetch('/api/pesanan', {
             method: 'POST',
@@ -1336,6 +1342,9 @@ const endpoints = [
             }),
           });
           const result = await response.json();
+          if (response.status === 429 && window.manadoCooldown) {
+            window.manadoCooldown.startFromResponse('order-create', response, result);
+          }
           if (!response.ok) { tambahPesan(result.message || 'Pesanan gagal disimpan. Silakan coba lagi.', false); return; }
           orderStep = null;
           orderDraft = null;
@@ -1367,12 +1376,13 @@ const endpoints = [
 
       messages.addEventListener('click', (event) => {
         const startButton = event.target.closest('[data-order-start]');
-        if (startButton) { awaitingStatusCode = false; tambahPesan('Saya ingin memesan.', true); mulaiPesanan(); return; }
+        if (startButton) { awaitingStatusCode = false; syncChatSendButton(); tambahPesan('Saya ingin memesan.', true); mulaiPesanan(); return; }
         const statusButton = event.target.closest('[data-status-start]');
         if (statusButton) {
           orderStep = null;
           orderDraft = null;
           awaitingStatusCode = true;
+          syncChatSendButton();
           tambahPesan('Saya ingin cek status pesanan.', true);
           tambahPesan('Masukkan kode pesanan kamu (contoh: MAN-A1B2C3D4) di chat ini.', false);
           input.focus();
@@ -1420,23 +1430,68 @@ const endpoints = [
         }
       });
 
+      let isChatBusy = false;
+
+      function activeChatCooldown() {
+        if (!window.manadoCooldown) return 0;
+        const chatWait = window.manadoCooldown.remaining('chat');
+        const statusWait = awaitingStatusCode ? window.manadoCooldown.remaining('order-status') : 0;
+        return Math.max(chatWait, statusWait);
+      }
+
+      function syncChatSendButton() {
+        if (isChatBusy) {
+          input.disabled = true;
+          send.disabled = true;
+          send.textContent = '...';
+          return;
+        }
+        const waitSecs = activeChatCooldown();
+        if (waitSecs > 0) {
+          input.disabled = false;
+          send.disabled = true;
+          send.textContent = `Tunggu ${window.manadoCooldown.formatClock(waitSecs)}`;
+        } else {
+          input.disabled = false;
+          send.disabled = false;
+          send.textContent = 'Kirim';
+        }
+      }
+
+      if (window.manadoCooldown) {
+        window.manadoCooldown.subscribe('chat', syncChatSendButton);
+        window.manadoCooldown.subscribe('order-status', syncChatSendButton);
+      }
+
       form.addEventListener('submit', async (event) => {
         event.preventDefault();
         const message = input.value.trim();
         if (!message) return;
+
+        if (!orderStep) {
+          const activeScope = awaitingStatusCode ? 'order-status' : 'chat';
+          const waitSecs = window.manadoCooldown ? window.manadoCooldown.remaining(activeScope) : 0;
+          if (waitSecs > 0) {
+            tambahPesan(`Terlalu banyak permintaan. Coba lagi dalam ${window.manadoCooldown.formatClock(waitSecs)}.`, false);
+            return;
+          }
+        }
+
         tambahPesan(message, true);
         input.value = '';
         if (orderStep) { prosesJawabanPesanan(message); return; }
         if (awaitingStatusCode) {
           awaitingStatusCode = false;
-          input.disabled = true;
-          send.disabled = true;
-          send.textContent = '...';
+          isChatBusy = true;
+          syncChatSendButton();
           const pendingStatus = tambahPesan('Memeriksa kode pesanan...', false, true);
           try {
             const response = await fetch(`/api/pesanan/status/${encodeURIComponent(message)}`);
             const result = await response.json();
-            if (response.ok && result.data) {
+            if (response.status === 429 && window.manadoCooldown) {
+              window.manadoCooldown.startFromResponse('order-status', response, result);
+              pendingStatus.textContent = result.message || 'Terlalu banyak percobaan cek kode pesanan.';
+            } else if (response.ok && result.data) {
               const baris = [`Status pesanan ${result.data.kode_pesanan}: ${result.data.status}.`];
               if (result.data.makanan) {
                 baris.push(`Menu: ${result.data.makanan} (${result.data.jumlah_porsi || 1} porsi)`);
@@ -1454,18 +1509,16 @@ const endpoints = [
           } catch (_) {
             pendingStatus.textContent = 'Tidak bisa menghubungi server. Coba lagi nanti.';
           } finally {
-            input.disabled = false;
-            send.disabled = false;
-            send.textContent = 'Kirim';
+            isChatBusy = false;
+            syncChatSendButton();
             input.focus();
             messages.scrollTop = messages.scrollHeight;
           }
           return;
         }
 
-        input.disabled = true;
-        send.disabled = true;
-        send.textContent = '...';
+        isChatBusy = true;
+        syncChatSendButton();
         const pending = tambahPesan('Sedang mencari di data makanan...', false, true);
 
         try {
@@ -1475,13 +1528,15 @@ const endpoints = [
             body: JSON.stringify({ message }),
           });
           const result = await response.json();
+          if (response.status === 429 && window.manadoCooldown) {
+            window.manadoCooldown.startFromResponse('chat', response, result);
+          }
           pending.textContent = result.reply || result.message || 'Maaf, chatbot sedang tidak bisa menjawab.';
         } catch (_) {
           pending.textContent = 'Tidak bisa menghubungi server. Coba lagi nanti.';
         } finally {
-          input.disabled = false;
-          send.disabled = false;
-          send.textContent = 'Kirim';
+          isChatBusy = false;
+          syncChatSendButton();
           input.focus();
           messages.scrollTop = messages.scrollHeight;
         }
@@ -1489,7 +1544,7 @@ const endpoints = [
     })();
   </script>
 
-  <script>
+  <script nonce="<%= typeof cspNonce !== 'undefined' ? cspNonce : '' %>">
     (function () {
       const backdrop = document.getElementById('modal-login');
       const dialog = document.getElementById('modal-login-dialog');
@@ -1512,12 +1567,35 @@ const endpoints = [
       const closeMs = readMs('--modal-close-dur', 150);
       const shakeMs = readMs('--shake-dur-a', 80) * 2 + readMs('--shake-dur-b', 60) * 2;
       let lastTrigger = null;
+      let isLoggingIn = false;
 
       function clearErrorState() {
         errorBox.hidden = true;
         errorBox.textContent = '';
         inputUser.classList.remove('is-error', 'is-shaking');
         inputPass.classList.remove('is-error', 'is-shaking');
+      }
+
+      function syncLoginButton(waitSecs) {
+        if (!btnSubmit) return;
+        if (isLoggingIn) {
+          btnSubmit.disabled = true;
+          btnSubmit.textContent = 'Memeriksa...';
+          return;
+        }
+        if (waitSecs > 0) {
+          btnSubmit.disabled = true;
+          btnSubmit.textContent = `Tunggu ${window.manadoCooldown.formatClock(waitSecs)}`;
+          errorBox.textContent = 'Too many requests, try again later.';
+          errorBox.hidden = false;
+        } else {
+          btnSubmit.disabled = false;
+          btnSubmit.textContent = 'Masuk Dapur Admin';
+        }
+      }
+
+      if (window.manadoCooldown) {
+        window.manadoCooldown.subscribe('admin-login', syncLoginButton);
       }
 
       function triggerLoginError(message) {
@@ -1545,6 +1623,7 @@ const endpoints = [
         }
         formLogin.reset();
         clearErrorState();
+        syncLoginButton(window.manadoCooldown ? window.manadoCooldown.remaining('admin-login') : 0);
         backdrop.hidden = false;
         dialog.classList.remove('is-closing');
         void dialog.offsetWidth;
@@ -1591,6 +1670,11 @@ const endpoints = [
 
       formLogin.addEventListener('submit', async (event) => {
         event.preventDefault();
+        const waitSecs = window.manadoCooldown ? window.manadoCooldown.remaining('admin-login') : 0;
+        if (waitSecs > 0) {
+          syncLoginButton(waitSecs);
+          return;
+        }
         clearErrorState();
 
         const username = String(inputUser.value || '').trim();
@@ -1601,16 +1685,29 @@ const endpoints = [
           return;
         }
 
-        btnSubmit.disabled = true;
-        btnSubmit.textContent = 'Memeriksa...';
+        isLoggingIn = true;
+        syncLoginButton(0);
 
         try {
           const response = await fetch('/admin/login', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            headers: {
+              'Content-Type': 'application/x-www-form-urlencoded',
+              'X-Requested-With': 'fetch',
+            },
             body: new URLSearchParams(new FormData(formLogin)),
             credentials: 'same-origin',
           });
+
+          if (response.status === 429) {
+            let payload = null;
+            try { payload = await response.json(); } catch (_) {}
+            if (window.manadoCooldown) {
+              window.manadoCooldown.startFromResponse('admin-login', response, payload);
+            }
+            triggerLoginError(payload?.message || 'Too many requests, try again later.');
+            return;
+          }
 
           if (!response.ok || (response.url && response.url.includes('/admin/login'))) {
             triggerLoginError('Username atau password salah.');
@@ -1619,18 +1716,19 @@ const endpoints = [
             return;
           }
 
+          if (window.manadoCooldown) window.manadoCooldown.clear('admin-login');
           window.location.href = '/admin';
         } catch (_) {
           triggerLoginError('Tidak bisa menghubungi server. Periksa koneksi lalu coba lagi.');
         } finally {
-          btnSubmit.disabled = false;
-          btnSubmit.textContent = 'Masuk Dapur Admin';
+          isLoggingIn = false;
+          syncLoginButton(window.manadoCooldown ? window.manadoCooldown.remaining('admin-login') : 0);
         }
       });
     })();
   </script>
 
-  <script>
+  <script nonce="<%= typeof cspNonce !== 'undefined' ? cspNonce : '' %>">
     (function () {
       const backdrop = document.getElementById('modal-keranjang');
       const dialog = document.getElementById('modal-keranjang-dialog');
@@ -1779,9 +1877,15 @@ const endpoints = [
       function syncSubmitButton() {
         const { totalHarga } = getTotals();
         const butuhBukti = paymentMethod === 'Transfer ATM' && !buktiDataUrl;
+        const waitSecs = window.manadoCooldown ? window.manadoCooldown.remaining('order-create') : 0;
         if (isSubmitting) {
           btnSubmit.disabled = true;
           btnSubmit.textContent = 'Mengirim Pesanan...';
+          return;
+        }
+        if (waitSecs > 0) {
+          btnSubmit.disabled = true;
+          btnSubmit.textContent = `Tunggu ${window.manadoCooldown.formatClock(waitSecs)}`;
           return;
         }
         if (butuhBukti) {
@@ -1791,6 +1895,10 @@ const endpoints = [
           btnSubmit.disabled = cartItems.length === 0;
           btnSubmit.textContent = `Pesan Sekarang : ${formatIDR(totalHarga)}`;
         }
+      }
+
+      if (window.manadoCooldown) {
+        window.manadoCooldown.subscribe('order-create', syncSubmitButton);
       }
 
       function renderCart() {
@@ -2278,6 +2386,12 @@ const endpoints = [
           return;
         }
 
+        const waitSecs = window.manadoCooldown ? window.manadoCooldown.remaining('order-create') : 0;
+        if (waitSecs > 0) {
+          showCartError(`Terlalu banyak percobaan pemesanan. Tunggu ${window.manadoCooldown.formatClock(waitSecs)} sebelum mencoba lagi.`);
+          return;
+        }
+
         isSubmitting = true;
         syncSubmitButton();
 
@@ -2302,6 +2416,9 @@ const endpoints = [
             }),
           });
           const result = await response.json();
+          if (response.status === 429 && window.manadoCooldown) {
+            window.manadoCooldown.startFromResponse('order-create', response, result);
+          }
           if (!response.ok || !result.data) {
             showCartError(result.message || 'Pesanan gagal disimpan. Periksa kembali data kamu.');
             return;
