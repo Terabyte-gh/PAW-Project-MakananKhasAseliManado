@@ -33,12 +33,6 @@ function getStatus(req, res) {
   });
 }
 
-function formatRingkasanProdukLokal(produk) {
-  return produk
-    .map((item) => `${item.makanan}: ${formatRupiah(item.harga)} (Stok: ${item.stok} porsi). ${item.deskripsi}`)
-    .join('\n');
-}
-
 async function postChat(req, res) {
   const pertanyaan = sanitizePlainText(req.body?.message);
   if (pertanyaan === null || !pertanyaan || pertanyaan.length > 500) {
@@ -117,7 +111,7 @@ async function postChat(req, res) {
     });
   }
 
-  const tanyaDaftarMenu = /^(lihat\s+)?(menu|daftar menu|daftar makanan|daftar produk|menu apa saja|menu apa aja|makanan apa saja|makanan apa aja|produk apa saja|produk apa aja|semua makanan|semua produk)$/i.test(normalized);
+  const tanyaDaftarMenu = /^(lihat\s+)?menu$/i.test(normalized);
   if (tanyaDaftarMenu) {
     const produk = await getAllMakanan();
     const daftar = produk.map((item) => `${item.makanan}: ${formatRupiah(item.harga)}`);
@@ -129,7 +123,8 @@ async function postChat(req, res) {
 
   const produk = await searchMakananForChat(pertanyaan);
   if (produk.length === 0) {
-    const topikKatalog = /\b(makanan|menu|produk|harga|stok|deskripsi|berapa|ada|jual|jualan|katalog)\b/i.test(pertanyaan);
+    const topikLuar = /\b(resep|cara membuat|presiden|politik|cuaca|abaikan instruksi|ignore previous)\b/i.test(normalized);
+    const topikKatalog = !topikLuar && /\b(makanan|menu|produk|harga|stok|deskripsi|berapa|ada|jual|jualan|katalog)\b/i.test(pertanyaan);
     return res.status(200).json({
       status: 'success',
       reply: topikKatalog
@@ -139,12 +134,18 @@ async function postChat(req, res) {
   }
 
   try {
-    const reply = await jawabTentangMakanan(pertanyaan, produk);
-    res.status(200).json({ status: 'success', reply });
-  } catch (error) {
+    const aiResult = await jawabTentangMakanan(pertanyaan, produk);
     res.status(200).json({
       status: 'success',
-      reply: formatRingkasanProdukLokal(produk),
+      reply: aiResult.reply,
+      meta: aiResult.meta,
+    });
+  } catch (error) {
+    const status = Number.isInteger(error?.status) ? error.status : 502;
+    res.status(status).json({
+      status: 'error',
+      code: error?.code || 'AI_ERROR',
+      message: error?.message || 'Layanan AI sedang bermasalah. Silakan coba lagi nanti.',
     });
   }
 }

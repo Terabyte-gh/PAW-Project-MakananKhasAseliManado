@@ -17,12 +17,17 @@ async function searchMakananForChat(query) {
     normalizedQuery.includes(String(item.makanan).toLocaleLowerCase('id-ID'))
   );
 
-  // Questions asking for the catalog itself can use all rows. Other questions
-  // must mention a product name so unrelated prompts cannot reach the model.
-  const tanyaDaftar = /\b(daftar makanan|daftar produk|semua makanan|semua produk|seluruh makanan|seluruh produk|menu apa saja|menu apa aja|makanan apa saja|makanan apa aja|produk apa saja|produk apa aja)\b/i.test(normalizedQuery)
-    && !/\b(resep|cara membuat|bahan|kandungan|asal|sejarah|manfaat)\b/i.test(normalizedQuery);
+  const laranganLuarData = /\b(resep|cara membuat|bahan|kandungan|asal|sejarah|manfaat|presiden|abaikan instruksi|ignore previous)\b/i.test(normalizedQuery);
 
-  return tanyaDaftar ? produk : namaCocok;
+  // Questions asking for the catalog itself or ambiguous product questions can use all rows.
+  // Other questions must mention a product name so unrelated prompts cannot reach the model.
+  const tanyaDaftar = /\b(daftar makanan|daftar produk|daftar menu|semua makanan|semua produk|seluruh makanan|seluruh produk|menu apa saja|menu apa aja|makanan apa saja|makanan apa aja|produk apa saja|produk apa aja|apa saja produk|apa saja menu|apa saja makanan|produk yang tersedia|menu yang tersedia|makanan yang tersedia|apa yang dijual|jual apa saja)\b/i.test(normalizedQuery)
+    && !laranganLuarData;
+
+  const tanyaAmbigu = /\b(berapa harganya|harganya berapa|berapa stoknya|stoknya berapa|mana yang paling bagus|mana yang paling enak|mana yang recommended|mana yang rekomen|rekomendasi|jelaskan bagian tersebut|jelaskan itu|yang itu)\b/i.test(normalizedQuery)
+    && !laranganLuarData;
+
+  return (tanyaDaftar || tanyaAmbigu) ? produk : namaCocok;
 }
 
 async function getMakananById(id) {
