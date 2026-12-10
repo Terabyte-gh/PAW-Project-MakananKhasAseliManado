@@ -1528,7 +1528,7 @@ const endpoints = [
             body: JSON.stringify({ message }),
           });
           const result = await response.json();
-          if (response.status === 429 && window.manadoCooldown) {
+          if (response.status === 429 && result?.code === 'RATE_LIMITED' && window.manadoCooldown) {
             window.manadoCooldown.startFromResponse('chat', response, result);
           }
           pending.textContent = result.reply || result.message || 'Maaf, chatbot sedang tidak bisa menjawab.';

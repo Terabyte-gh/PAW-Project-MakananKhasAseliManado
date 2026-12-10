@@ -14,8 +14,12 @@ if (fs.existsSync(envPath)) {
 module.exports = {
   port: process.env.PORT || 8000,
   appName: 'Makanan Khas Aseli Manado',
-  geminiApiKey: process.env.GEMINI_API_KEY || '',
-  geminiModel: process.env.GEMINI_MODEL || '',
+  get geminiApiKey() {
+    return process.env.GEMINI_API_KEY || '';
+  },
+  get geminiModel() {
+    return process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+  },
   bankTransfer: {
     bankName: process.env.BANK_NAME || 'Bank BRI / BCA',
     accountNumber: process.env.BANK_ACCOUNT_NUMBER || '[Nomor Rekening Toko]',
