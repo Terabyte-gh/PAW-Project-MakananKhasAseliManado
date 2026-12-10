@@ -107,16 +107,20 @@ describe('API integration: chat and order routes', () => {
     expect(missing.body.reply).toBe('Kode pesanan tidak ditemukan.');
   });
 
-  it('answers delivery area FAQ even when a dish name is mentioned and falls back locally if Gemini fails (US-01)', async () => {
+  it('answers delivery area FAQ even when a dish name is mentioned and returns a real error if Gemini fails (US-01)', async () => {
     const areaRes = await request(app).post('/api/chat').send({ message: 'area antar tinutuan ke mana?' });
     expect(areaRes.status).toBe(200);
     expect(areaRes.body.reply).toMatch(/Manado/i);
     expect(fetch).not.toHaveBeenCalled();
 
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('network down')));
-    const fallbackRes = await request(app).post('/api/chat').send({ message: 'harga Tinutuan berapa?' });
-    expect(fallbackRes.status).toBe(200);
-    expect(fallbackRes.body.reply).toContain('Tinutuan');
-    expect(fallbackRes.body.reply).toContain('Rp');
+    const errorRes = await request(app).post('/api/chat').send({ message: 'harga Tinutuan berapa?' });
+    expect(errorRes.status).toBe(503);
+    expect(errorRes.body).toMatchObject({
+      status: 'error',
+      code: 'AI_UNAVAILABLE',
+    });
+    expect(errorRes.body.reply).toBeUndefined();
+    expect(errorRes.body.message).toMatch(/tidak dapat terhubung|coba lagi/i);
   });
 });
