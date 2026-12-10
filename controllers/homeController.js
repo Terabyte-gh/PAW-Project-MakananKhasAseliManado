@@ -3,6 +3,7 @@ const { getAllMakanan } = require('../models/makananModel');
 const { getAllPesanan } = require('../models/pesananModel');
 const { getAllRekening } = require('../models/rekeningModel');
 const { formatRupiah } = require('../utils/format');
+const { isSafeBuktiPath } = require('../utils/security');
 
 async function index(req, res) {
   const [produk, rekening] = await Promise.all([
@@ -34,6 +35,7 @@ async function adminDashboard(req, res) {
     produk,
     pesanan,
     formatRupiah,
+    isSafeBuktiPath,
   });
 }
 
