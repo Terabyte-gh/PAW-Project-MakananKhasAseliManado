@@ -1,5 +1,6 @@
 const express = require('express');
 const apiController = require('../controllers/apiController');
+const telegramController = require('../controllers/telegramController');
 const { requireAdmin } = require('../middlewares/adminAuth');
 const { noStore } = require('../middlewares/securityHeaders');
 const {
@@ -7,12 +8,14 @@ const {
   orderCreateRateLimiter,
   orderStatusRateLimiter,
   publicCatalogRateLimiter,
+  telegramWebhookRateLimiter,
 } = require('../middlewares/rateLimit');
 
 const router = express.Router();
 
 router.get('/status', apiController.getStatus);
 router.post('/chat', chatRateLimiter, apiController.postChat);
+router.post('/telegram/webhook', noStore, telegramWebhookRateLimiter, telegramController.postWebhook);
 router.post('/pesanan', noStore, orderCreateRateLimiter, apiController.createPesanan);
 router.get('/pesanan/status/:kode', noStore, orderStatusRateLimiter, apiController.getStatusPesanan);
 router.get('/pesanan', noStore, requireAdmin, apiController.getPesanan);

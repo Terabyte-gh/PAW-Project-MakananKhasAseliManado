@@ -315,6 +315,13 @@ const loginAttemptRateLimiter = createProgressiveRateLimiter({
   message: 'Too many requests, try again later.',
 });
 
+const telegramWebhookRateLimiter = createRateLimiter({
+  windowMs: 60 * 1000,
+  max: 60,
+  skipAdmin: false,
+  message: 'Too many requests, try again later.',
+});
+
 module.exports = {
   PROGRESSIVE_PENALTY_SECONDS,
   createRateLimiter,
@@ -324,6 +331,7 @@ module.exports = {
   orderStatusRateLimiter,
   publicCatalogRateLimiter,
   loginAttemptRateLimiter,
+  telegramWebhookRateLimiter,
   isLoginLocked,
   recordLoginFailure,
   clearLoginFailures,

@@ -87,6 +87,18 @@ async function getPesananByKode(kode) {
   return result.rows[0];
 }
 
+async function getPesananAdminByKode(kode) {
+  const result = await runWithSchemaFallback(() =>
+    pool.query(
+      `SELECT kode_pesanan, nama_pelanggan, makanan, jumlah_porsi, tanggal_acara, alamat,
+         total_harga, metode_pembayaran, catatan, status, alasan_penolakan, dibuat_pada
+       FROM pesanan WHERE kode_pesanan = $1`,
+      [kode]
+    )
+  );
+  return result.rows[0];
+}
+
 async function getAllPesanan() {
   const result = await runWithSchemaFallback(() =>
     pool.query(
@@ -110,4 +122,10 @@ async function updateStatusPesanan(id, status, alasanPenolakan = null) {
   return result.rows[0];
 }
 
-module.exports = { buatPesanan, getPesananByKode, getAllPesanan, updateStatusPesanan };
+module.exports = {
+  buatPesanan,
+  getPesananByKode,
+  getPesananAdminByKode,
+  getAllPesanan,
+  updateStatusPesanan,
+};
