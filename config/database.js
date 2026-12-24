@@ -7,6 +7,9 @@ const pool = new Pool({
   user: config.db.user,
   password: config.db.password,
   database: config.db.database,
+  max: Number(process.env.PGPOOL_MAX) || 10,
+  idleTimeoutMillis: 30000,
+  connectionTimeoutMillis: 5000,
 });
 
 module.exports = pool;

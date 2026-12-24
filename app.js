@@ -103,7 +103,12 @@ app.use('/uploads/bukti', (req, res) => {
   return res.status(404).json({ status: 'error', message: 'Bukti pembayaran tidak ditemukan.' });
 });
 
-app.use(express.static(path.join(__dirname, 'public'), { dotfiles: 'ignore', index: false }));
+app.use(express.static(path.join(__dirname, 'public'), {
+  dotfiles: 'ignore',
+  index: false,
+  etag: true,
+  maxAge: '1h',
+}));
 
 app.use('/', webRoutes);
 app.use('/api', apiRoutes);

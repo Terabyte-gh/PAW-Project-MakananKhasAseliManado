@@ -168,15 +168,28 @@ async function getAllBlocks() {
 }
 
 async function getChainVerification() {
+  const startedAt = process.hrtime.bigint();
   const blocks = await getAllBlocks();
   const verification = verifyChain(blocks);
-  return { verification, blocks };
+  const verifiedInMs = Number(process.hrtime.bigint() - startedAt) / 1e6;
+  return {
+    verification: {
+      ...verification,
+      verifiedInMs: Number(verifiedInMs.toFixed(3)),
+    },
+    blocks,
+  };
 }
 
 async function getOrderLedgerSummary(kode) {
   const normalizedKode = String(kode || '').trim().toUpperCase();
   const { verification, blocks } = await getChainVerification();
-  const orderBlocks = blocks.filter((block) => block.kode_pesanan === normalizedKode);
+  const orderBlocks = [];
+  for (let i = 0; i < blocks.length; i += 1) {
+    if (blocks[i].kode_pesanan === normalizedKode) {
+      orderBlocks.push(blocks[i]);
+    }
+  }
   const latestBlock = orderBlocks.length > 0 ? orderBlocks[orderBlocks.length - 1] : null;
   const relatedIssues = verification.issues.filter(
     (issue) => !issue.kode_pesanan || issue.kode_pesanan === normalizedKode
@@ -185,6 +198,7 @@ async function getOrderLedgerSummary(kode) {
   return {
     chain_valid: verification.valid,
     total_chain_blocks: verification.totalBlocks,
+    verified_in_ms: verification.verifiedInMs,
     recorded: orderBlocks.length > 0,
     latest_block: latestBlock,
     blocks: orderBlocks,
