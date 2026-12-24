@@ -35,6 +35,12 @@ module.exports = {
     get webhookSecret() {
       return String(process.env.TELEGRAM_WEBHOOK_SECRET || '').trim();
     },
+    get notifyEnabled() {
+      const flag = String(process.env.TELEGRAM_NOTIFY_ORDERS || '').trim().toLowerCase();
+      if (flag === 'false' || flag === '0') return false;
+      if (flag === 'true' || flag === '1') return true;
+      return !process.env.VITEST && process.env.NODE_ENV !== 'test';
+    },
   },
   bankTransfer: {
     bankName: process.env.BANK_NAME || 'Bank BRI / BCA',

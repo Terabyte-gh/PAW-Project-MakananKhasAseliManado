@@ -1,4 +1,5 @@
 const crypto = require('crypto');
+const dns = require('dns');
 const config = require('../config/config');
 const { getAllMakanan } = require('../models/makananModel');
 const { getAllPesanan, getPesananAdminByKode } = require('../models/pesananModel');
@@ -9,10 +10,16 @@ const {
   isValidOrderCode,
 } = require('../utils/security');
 
+if (typeof dns.setDefaultResultOrder === 'function') {
+  dns.setDefaultResultOrder('ipv4first');
+}
+
 const TELEGRAM_API_BASE = 'https://api.telegram.org';
 const TELEGRAM_MAX_MESSAGE_LENGTH = 4096;
 const TELEGRAM_SAFE_TEXT_LIMIT = 3900;
 const DEFAULT_MAX_ORDERS_SHOWN = 10;
+const NOTIFY_MAX_ATTEMPTS = 3;
+const NOTIFY_RETRY_DELAYS_MS = Object.freeze([1500, 3500]);
 const ALLOWED_TELEGRAM_METHODS = new Set([
   'sendMessage',
   'setWebhook',
@@ -297,7 +304,113 @@ function formatHelpMessage() {
   ].join('\n');
 }
 
-async function callTelegramApi(method, payload = {}, { timeoutMs = 8000 } = {}) {
+function formatNewOrderNotification(pesanan) {
+  if (!pesanan || typeof pesanan !== 'object') return '';
+  const kode = sanitizePlainText(pesanan.kode_pesanan) || '-';
+  const nama = sanitizePlainText(pesanan.nama_pelanggan) || '-';
+  const makanan = sanitizePlainText(pesanan.makanan) || '-';
+  const jumlah = Number.isFinite(Number(pesanan.jumlah_porsi)) ? Number(pesanan.jumlah_porsi) : 0;
+  const total = formatRupiah(pesanan.total_harga ?? 0);
+  const metode = sanitizePlainText(pesanan.metode_pembayaran) || '-';
+  const tanggal = formatDateSafe(pesanan.tanggal_acara);
+  const alamat = sanitizePlainText(pesanan.alamat) || '-';
+  const catatan = sanitizePlainText(pesanan.catatan);
+  const adaBukti = Boolean(pesanan.bukti_pembayaran);
+
+  const lines = [
+    `Pesanan Baru Masuk! (${kode})`,
+    '',
+    `Pelanggan: ${nama}`,
+    `Menu: ${makanan} (${jumlah} porsi)`,
+    `Total: ${total}`,
+    `Pembayaran: ${metode}${adaBukti ? ' (bukti terlampir di panel admin)' : ''}`,
+    `Tanggal acara: ${tanggal}`,
+    `Alamat: ${alamat}`,
+  ];
+
+  if (catatan) {
+    lines.push(`Catatan: ${catatan}`);
+  }
+
+  lines.push('', `Cek detail: /pesanan ${kode}`);
+  return clampTelegramText(lines.join('\n'));
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function isRetryableTelegramError(err) {
+  if (!err) return false;
+  if (err.retryable === true) return true;
+  if (typeof err.status === 'number') {
+    return err.status === 429 || err.status >= 500;
+  }
+  return false;
+}
+
+async function sendTelegramMessageWithRetry(chatId, text, {
+  maxAttempts = NOTIFY_MAX_ATTEMPTS,
+  retryDelaysMs = NOTIFY_RETRY_DELAYS_MS,
+  timeoutMs = 12000,
+} = {}) {
+  let lastError = null;
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    try {
+      const result = await sendTelegramMessage(chatId, text, { timeoutMs });
+      return { result, attempt };
+    } catch (err) {
+      lastError = err;
+      const shouldRetry = attempt < maxAttempts && isRetryableTelegramError(err);
+      if (!shouldRetry) break;
+
+      const retryAfterMs = Number.isFinite(Number(err?.retryAfterSec))
+        ? Math.min(Math.max(Number(err.retryAfterSec) * 1000, 500), 5000)
+        : (retryDelaysMs[attempt - 1] ?? 2000);
+      const safeReason = sanitizeLogValue(redactToken(err?.detail || err?.message || 'transient_error'));
+      console.warn(`[telegram] percobaan ${attempt}/${maxAttempts} gagal (${safeReason}), retry dalam ${retryAfterMs}ms`);
+      await sleep(retryAfterMs);
+    }
+  }
+  throw lastError;
+}
+
+async function notifyAdminsNewOrder(pesanan, retryOptions = {}) {
+  if (!config.telegram.notifyEnabled) {
+    return { sent: 0, skipped: true };
+  }
+
+  const token = config.telegram.botToken;
+  const adminIds = config.telegram.adminChatIds;
+  if (!token || !adminIds.length) {
+    return { sent: 0, skipped: true };
+  }
+
+  const text = formatNewOrderNotification(pesanan);
+  if (!text) {
+    return { sent: 0, skipped: true };
+  }
+
+  const kodeLog = sanitizeLogValue(pesanan?.kode_pesanan || 'unknown', 32);
+  const results = await Promise.allSettled(
+    adminIds.map((chatId) => sendTelegramMessageWithRetry(chatId, text, retryOptions))
+  );
+
+  let sent = 0;
+  for (const res of results) {
+    if (res.status === 'fulfilled') {
+      sent += 1;
+      console.log(`[telegram] notif pesanan ${kodeLog} terkirim (percobaan ${res.value.attempt})`);
+    } else {
+      const safeErr = sanitizeLogValue(redactToken(res.reason?.detail || res.reason?.message || 'notify_failed'));
+      console.error(`[telegram] gagal kirim notif pesanan ${kodeLog}: ${safeErr}`);
+    }
+  }
+
+  return { sent, skipped: false };
+}
+
+async function callTelegramApi(method, payload = {}, { timeoutMs = 12000 } = {}) {
   if (!ALLOWED_TELEGRAM_METHODS.has(method)) {
     throw new Error('Metode Telegram API tidak diizinkan.');
   }
@@ -317,9 +430,14 @@ async function callTelegramApi(method, payload = {}, { timeoutMs = 8000 } = {}) 
       signal: AbortSignal.timeout(timeoutMs),
     });
   } catch (err) {
-    const safeMsg = sanitizeLogValue(redactToken(err?.message || 'network_error'));
+    const causeCode = err?.cause?.code || err?.name || '';
+    const rawDetail = causeCode ? `${err?.message || 'network_error'} (${causeCode})` : (err?.message || 'network_error');
+    const safeMsg = sanitizeLogValue(redactToken(rawDetail));
     console.error(`[telegram] ${method} network error: ${safeMsg}`);
-    throw new Error(`Gagal menghubungi Telegram API (${method}).`);
+    const error = new Error(`Gagal menghubungi Telegram API (${method}).`);
+    error.retryable = true;
+    error.detail = safeMsg;
+    throw error;
   }
 
   let data = null;
@@ -332,13 +450,20 @@ async function callTelegramApi(method, payload = {}, { timeoutMs = 8000 } = {}) 
   if (!response.ok || !data?.ok) {
     const safeDesc = sanitizeLogValue(redactToken(data?.description || `HTTP ${response.status}`));
     console.error(`[telegram] ${method} failed status=${response.status} detail=${safeDesc}`);
-    throw new Error(`Telegram API ${method} gagal (${response.status}).`);
+    const error = new Error(`Telegram API ${method} gagal (${response.status}).`);
+    error.status = response.status;
+    error.retryable = response.status === 429 || response.status >= 500;
+    error.detail = safeDesc;
+    if (Number.isFinite(Number(data?.parameters?.retry_after))) {
+      error.retryAfterSec = Number(data.parameters.retry_after);
+    }
+    throw error;
   }
 
   return data.result;
 }
 
-async function sendTelegramMessage(chatId, text) {
+async function sendTelegramMessage(chatId, text, options = {}) {
   if (!isValidTelegramUserId(chatId)) {
     throw new Error('Chat ID Telegram tidak valid.');
   }
@@ -347,7 +472,7 @@ async function sendTelegramMessage(chatId, text) {
     chat_id: String(chatId).trim(),
     text: clampTelegramText(text),
     link_preview_options: { is_disabled: true },
-  });
+  }, options);
 }
 
 async function buildAuthorizedReply(command, arg) {
@@ -433,8 +558,10 @@ module.exports = {
   formatPesananMessage,
   formatPesananDetailByKode,
   formatHelpMessage,
+  formatNewOrderNotification,
   callTelegramApi,
   sendTelegramMessage,
+  notifyAdminsNewOrder,
   handleTelegramUpdate,
   redactToken,
 };

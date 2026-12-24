@@ -4,6 +4,7 @@ const crypto = require('crypto');
 const config = require('../config/config');
 const { searchMakananForChat } = require('../models/makananModel');
 const { jawabTentangMakanan } = require('../services/gemini.service');
+const { notifyAdminsNewOrder } = require('../services/telegram.service');
 const pesananModel = require('../models/pesananModel');
 const rekeningModel = require('../models/rekeningModel');
 const { formatRupiah } = require('../utils/format');
@@ -542,6 +543,7 @@ async function createPesanan(req, res) {
       buktiPembayaran: savedBukti ? savedBukti.publicPath : null,
       catatan: catatanGabungan,
     });
+    void notifyAdminsNewOrder(pesanan);
     res.status(201).json({ status: 'success', message: 'Pesanan berhasil dicatat.', data: pesanan });
   } catch (err) {
     if (savedBukti && savedBukti.absolutePath) {
