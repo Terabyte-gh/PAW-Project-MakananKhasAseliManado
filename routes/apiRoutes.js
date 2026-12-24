@@ -20,6 +20,9 @@ router.post('/pesanan', noStore, orderCreateRateLimiter, apiController.createPes
 router.get('/pesanan/status/:kode', noStore, orderStatusRateLimiter, apiController.getStatusPesanan);
 router.get('/pesanan', noStore, requireAdmin, apiController.getPesanan);
 router.patch('/pesanan/:id/status', noStore, requireAdmin, apiController.updateStatusPesanan);
+router.get('/blockchain', noStore, publicCatalogRateLimiter, apiController.getBlockchain);
+router.get('/blockchain/verify', noStore, publicCatalogRateLimiter, apiController.verifyBlockchain);
+router.get('/blockchain/pesanan/:kode', noStore, orderStatusRateLimiter, apiController.getBlockchainByOrder);
 router.get('/produk', publicCatalogRateLimiter, apiController.getProduk);
 router.get('/produk/:id', publicCatalogRateLimiter, apiController.getProdukById);
 router.post('/produk', noStore, requireAdmin, apiController.createProduk);

@@ -37,7 +37,10 @@ const endpoints = [
   { method: 'GET', path: '/api/produk', href: '/api/produk', desc: 'Daftar seluruh hidangan' },
   { method: 'GET', path: '/api/produk/:id', href: '/api/produk/1', desc: 'Detail hidangan (contoh ID 1)' },
   { method: 'POST', path: '/api/pesanan', href: null, desc: 'Buat pesanan baru (COD / Transfer ATM)' },
-  { method: 'GET', path: '/api/pesanan/status/:kode', href: null, desc: 'Lacak status kode pesanan' },
+  { method: 'GET', path: '/api/pesanan/status/:kode', href: null, desc: 'Lacak status pesanan & bukti blockchain' },
+  { method: 'GET', path: '/api/blockchain', href: '/api/blockchain', desc: 'Ledger blok transaksi SHA-256' },
+  { method: 'GET', path: '/api/blockchain/verify', href: '/api/blockchain/verify', desc: 'Verifikasi integritas rantai blok' },
+  { method: 'GET', path: '/api/blockchain/pesanan/:kode', href: null, desc: 'Riwayat blok transaksi per pesanan' },
   { method: 'POST', path: '/api/produk', href: null, desc: 'Tambah menu baru (admin)' },
   { method: 'PUT', path: '/api/produk/:id', href: null, desc: 'Perbarui data menu (admin)' },
   { method: 'DELETE', path: '/api/produk/:id', href: null, desc: 'Hapus menu (admin)' },
@@ -120,8 +123,8 @@ const endpoints = [
           <div class="t-stagger-line t-stagger-line--4">
             <dl class="hero-facts">
               <div class="hero-fact-item">
-                <dt>Hidangan di katalog</dt>
-                <dd class="mono"><%= produk.length %> menu</dd>
+                <dt>Lokasi operasional</dt>
+                <dd>Boulevard No. 10, Manado</dd>
               </div>
               <div class="hero-fact-item">
                 <dt>Jam operasional</dt>
@@ -332,6 +335,22 @@ const endpoints = [
               <div id="detail-cek-pesanan" class="lookup-meta-detail" hidden></div>
             </div>
           </div>
+
+          <div id="blockchain-cek-panel" class="blockchain-proof-card" hidden>
+            <div class="blockchain-proof-head">
+              <h3 class="blockchain-proof-title">Bukti Blockchain Transaksi</h3>
+              <span id="blockchain-cek-badge" class="chip chip-neutral">Belum Tercatat</span>
+            </div>
+            <div id="blockchain-cek-summary" class="blockchain-hash-row" hidden>
+              <div class="blockchain-hash-meta">
+                <span id="blockchain-cek-block-meta" class="mono"></span>
+                <code id="blockchain-cek-hash" class="blockchain-hash-code mono"></code>
+              </div>
+              <button type="button" id="btn-copy-block-hash" class="api-copy-btn" aria-label="Salin hash blok SHA-256">Salin Hash</button>
+            </div>
+            <ol id="blockchain-cek-timeline" class="blockchain-timeline" hidden></ol>
+            <p id="blockchain-cek-empty" class="blockchain-empty-note" hidden></p>
+          </div>
         </div>
 
         <div id="api" class="panel-card">
@@ -522,6 +541,7 @@ const endpoints = [
             <span id="cart-success-code" class="mono cart-code-value">MAN-00000000</span>
             <button type="button" id="btn-salin-kode-cart" class="btn btn-secondary btn-sm">Salin Kode</button>
           </div>
+          <p id="cart-success-blockchain" class="cart-blockchain-note mono" hidden></p>
           <div class="modal-actions modal-actions--split cart-success-actions">
             <button type="button" id="btn-tutup-sukses" class="btn btn-secondary">Tutup</button>
             <button type="button" id="btn-lacak-pesanan-cart" class="btn btn-primary">Lacak Status Pesanan</button>
@@ -853,6 +873,111 @@ const endpoints = [
       const inputKode = document.getElementById('input-kode-pesanan');
       const errorMsg = document.getElementById('kode-error-msg');
       const btnCek = document.getElementById('btn-cek-pesanan');
+      const blockchainPanel = document.getElementById('blockchain-cek-panel');
+      const blockchainBadge = document.getElementById('blockchain-cek-badge');
+      const blockchainSummary = document.getElementById('blockchain-cek-summary');
+      const blockchainBlockMeta = document.getElementById('blockchain-cek-block-meta');
+      const blockchainHashEl = document.getElementById('blockchain-cek-hash');
+      const btnCopyBlockHash = document.getElementById('btn-copy-block-hash');
+      const blockchainTimeline = document.getElementById('blockchain-cek-timeline');
+      const blockchainEmpty = document.getElementById('blockchain-cek-empty');
+      let latestFullBlockHash = '';
+
+      function shortHashText(hash) {
+        const clean = String(hash || '').trim();
+        if (clean.length <= 18) return clean || '-';
+        return `${clean.slice(0, 10)}...${clean.slice(-6)}`;
+      }
+
+      function renderBlockchainProof(ledger) {
+        if (!blockchainPanel) return;
+        latestFullBlockHash = '';
+        blockchainSummary.hidden = true;
+        blockchainTimeline.hidden = true;
+        blockchainTimeline.textContent = '';
+        blockchainEmpty.hidden = true;
+        blockchainEmpty.textContent = '';
+
+        if (!ledger || typeof ledger !== 'object') {
+          blockchainPanel.hidden = true;
+          return;
+        }
+
+        blockchainPanel.hidden = false;
+        blockchainBadge.className = 'chip';
+
+        if (!ledger.recorded || !ledger.latest_block) {
+          blockchainBadge.classList.add('chip-neutral');
+          blockchainBadge.textContent = 'Belum Tercatat';
+          blockchainEmpty.textContent = 'Pesanan ini dibuat sebelum pencatatan blok transaksi SHA-256 aktif.';
+          blockchainEmpty.hidden = false;
+          return;
+        }
+
+        if (ledger.chain_valid) {
+          blockchainBadge.classList.add('chip-herb');
+          blockchainBadge.textContent = 'Rantai Valid';
+        } else {
+          blockchainBadge.classList.add('chip-danger');
+          blockchainBadge.textContent = 'Rantai Tidak Valid';
+        }
+
+        const latest = ledger.latest_block;
+        latestFullBlockHash = String(latest.block_hash || '');
+        blockchainBlockMeta.textContent = `Blok #${latest.block_index} | Nonce ${latest.nonce} | Total ${ledger.total_chain_blocks} blok`;
+        blockchainHashEl.textContent = latestFullBlockHash;
+        blockchainSummary.hidden = false;
+
+        if (Array.isArray(ledger.blocks) && ledger.blocks.length > 0) {
+          ledger.blocks.forEach((blk) => {
+            const li = document.createElement('li');
+            li.className = 'blockchain-timeline-item';
+
+            const top = document.createElement('div');
+            top.className = 'blockchain-timeline-top';
+
+            const title = document.createElement('span');
+            title.className = 'blockchain-timeline-event';
+            const labelEvent = blk.event_type === 'ORDER_CREATED' ? 'Pesanan Dibuat' : 'Status Diperbarui';
+            const statusVal = blk.payload && blk.payload.status ? ` (${blk.payload.status})` : '';
+            title.textContent = `#${blk.block_index} ${labelEvent}${statusVal}`;
+
+            const time = document.createElement('span');
+            time.className = 'blockchain-timeline-time mono';
+            time.textContent = blk.timestamp_iso
+              ? new Date(blk.timestamp_iso).toLocaleString('id-ID', { dateStyle: 'short', timeStyle: 'short' })
+              : '-';
+
+            top.append(title, time);
+
+            const hashLine = document.createElement('div');
+            hashLine.className = 'blockchain-timeline-hash mono';
+            hashLine.textContent = `Hash: ${shortHashText(blk.block_hash)} | Prev: ${shortHashText(blk.previous_hash)}`;
+
+            li.append(top, hashLine);
+            blockchainTimeline.appendChild(li);
+          });
+          blockchainTimeline.hidden = false;
+        }
+      }
+
+      if (btnCopyBlockHash) {
+        btnCopyBlockHash.addEventListener('click', async () => {
+          if (!latestFullBlockHash) return;
+          try {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+              await navigator.clipboard.writeText(latestFullBlockHash);
+            }
+            if (typeof window.showNusantaraToast === 'function') {
+              window.showNusantaraToast(`Hash disalin: ${shortHashText(latestFullBlockHash)}`);
+            }
+          } catch (_) {
+            if (typeof window.showNusantaraToast === 'function') {
+              window.showNusantaraToast(`Hash blok: ${shortHashText(latestFullBlockHash)}`);
+            }
+          }
+        });
+      }
       const boxHasil = document.getElementById('box-cek-pesanan');
       const hasilCek = document.getElementById('hasil-cek-pesanan');
       const detailCek = document.getElementById('detail-cek-pesanan');
@@ -968,6 +1093,7 @@ const endpoints = [
           inputKode.classList.remove('is-error', 'is-shaking');
           boxHasil.classList.remove('is-found', 'is-not-found');
           detailCek.hidden = true;
+          if (blockchainPanel) blockchainPanel.hidden = true;
           checkWrap.setAttribute('data-state', 'out');
 
           if (!kode) {
@@ -1017,6 +1143,7 @@ const endpoints = [
                 detailCek.textContent = detailParts.join(' | ');
                 detailCek.hidden = false;
               }
+              renderBlockchainProof(result.blockchain);
               if (!ditolak) {
                 checkWrap.setAttribute('data-state', 'out');
                 void checkWrap.offsetWidth;
@@ -1348,7 +1475,11 @@ const endpoints = [
           if (!response.ok) { tambahPesan(result.message || 'Pesanan gagal disimpan. Silakan coba lagi.', false); return; }
           orderStep = null;
           orderDraft = null;
-          tambahPesan(`Pesanan berhasil dicatat. Kode pesanan kamu: ${result.data.kode_pesanan}. Simpan kode ini untuk mengecek status pesanan langsung di chat ini atau di bagian bawah halaman.`, false);
+          const blk = result.blockchain;
+          const blkNote = blk && blk.block_hash
+            ? `\nTercatat di Blockchain: Blok #${blk.block_index} (Hash: ${String(blk.block_hash).slice(0, 10)}...${String(blk.block_hash).slice(-6)}).`
+            : '';
+          tambahPesan(`Pesanan berhasil dicatat. Kode pesanan kamu: ${result.data.kode_pesanan}.${blkNote} Simpan kode ini untuk mengecek status pesanan langsung di chat ini atau di bagian bawah halaman.`, false);
         } catch (_) {
           tambahPesan('Tidak bisa menghubungi server. Pesanan belum tersimpan, silakan coba lagi.', false);
         }
@@ -1501,6 +1632,13 @@ const endpoints = [
               }
               if (result.data.status === 'Ditolak' && result.data.alasan_penolakan) {
                 baris.push(`Alasan penolakan: ${result.data.alasan_penolakan}`);
+              }
+              if (result.blockchain && result.blockchain.recorded && result.blockchain.latest_block) {
+                const lb = result.blockchain.latest_block;
+                const h = String(lb.block_hash || '');
+                const shortH = h.length > 18 ? `${h.slice(0, 10)}...${h.slice(-6)}` : h;
+                const statusChain = result.blockchain.chain_valid ? 'Terverifikasi Valid' : 'Tidak Valid';
+                baris.push(`Blockchain: ${statusChain} (Blok #${lb.block_index} | Hash: ${shortH})`);
               }
               pendingStatus.textContent = baris.join('\n');
             } else {
@@ -2430,6 +2568,18 @@ const endpoints = [
             : 'Cash on Delivery (COD)';
           successCodeEl.textContent = lastSavedCode;
           successMetaEl.textContent = `Metode pembayaran: ${metodeTeks}. Simpan kode ini untuk memantau status pesanan dari dapur.`;
+          const successBlockchainEl = document.getElementById('cart-success-blockchain');
+          if (successBlockchainEl) {
+            const blk = result.blockchain;
+            if (blk && blk.block_hash) {
+              const h = String(blk.block_hash);
+              const shortH = h.length > 18 ? `${h.slice(0, 10)}...${h.slice(-6)}` : h;
+              successBlockchainEl.textContent = `Blockchain SHA-256: Blok #${blk.block_index} | Hash ${shortH}`;
+              successBlockchainEl.hidden = false;
+            } else {
+              successBlockchainEl.hidden = true;
+            }
+          }
 
           cartItems = [];
           saveCart();

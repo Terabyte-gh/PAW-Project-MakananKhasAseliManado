@@ -7,6 +7,8 @@ const { jawabTentangMakanan } = require('../services/gemini.service');
 const { notifyAdminsNewOrder } = require('../services/telegram.service');
 const pesananModel = require('../models/pesananModel');
 const rekeningModel = require('../models/rekeningModel');
+const blockchainModel = require('../models/blockchainModel');
+const { formatShortHash } = require('../utils/blockchain');
 const { formatRupiah } = require('../utils/format');
 const {
   sanitizePlainText,
@@ -23,6 +25,43 @@ const {
   updateMakanan,
   deleteMakanan,
 } = require('../models/makananModel');
+
+const PROMPT_INJECTION_RE = /\b(abaikan instruksi|ignore previous|ignore all previous|lupakan instruksi|system prompt)\b/i;
+
+function isOperationalLocationQuestion(normalized) {
+  if (!normalized || PROMPT_INJECTION_RE.test(normalized)) return false;
+  const hasExplicitStoreLocation = /\b((?:lokasi|alamat)\s+(?:oper[ae]sional|toko|katering|dapur|warung|outlet|rumah\s+makan|lengkap|kalian|kamu|usaha)(?:nya)?)\b/i.test(normalized);
+  if (hasExplicitStoreLocation) return true;
+
+  if (/\b(area\s+antar|wilayah\s+antar|jangkauan\s+antar|daerah\s+antar|bisa\s+antar|antar\s+ke|pengantaran|ongkir)\b/i.test(normalized)) {
+    return false;
+  }
+
+  return (
+    /^(lokasi|alamat)(?:nya)?$/i.test(normalized)
+    || /\b(lokasi|alamat)(?:nya)?\s+(di\s*mana|apa|mana)\b/i.test(normalized)
+    || /\b(di\s*mana|dimana)\s+(lokasi|alamat|toko|dapur|katering|warung|outlet|tempat|letak|posisi)(?:nya)?\b/i.test(normalized)
+    || /\b(toko|dapur|katering|warung|outlet|tempat|letak|posisi|jualan)(?:nya)?\s+(di\s*mana|dimana|berada)\b/i.test(normalized)
+    || /\bberalamat\s+(di\s*mana|dimana)\b/i.test(normalized)
+  );
+}
+
+function isOperationalHoursQuestion(normalized) {
+  if (!normalized || PROMPT_INJECTION_RE.test(normalized)) return false;
+  return (
+    /\b(jam\s+(buka|tutup|oper[ae]sional|kerja|layanan|pelayanan)(?:nya)?|oper[ae]sional(?:nya)?|jadwal\s+(buka|tutup|oper[ae]sional|toko|katering|dapur)(?:nya)?)\b/i.test(normalized)
+    || /\b(buka|tutup)\s+(jam\s*(berapa|brp)|kapan|sampai\s+jam|mulai\s+jam|setiap\s+hari|tiap\s+hari|hari\s+apa|gak|ga|nggak|ngga|tidak|tdk)\b/i.test(normalized)
+    || /\b(jam\s*(berapa|brp)|kapan|sampai\s+jam\s*(berapa|brp)|mulai\s+jam\s*(berapa|brp)|hari\s+apa(?:\s+(?:saja|aja))?)\s+(?:toko\s+|katering\s+|dapur\s+|kalian\s+|kamu\s+)?(buka|tutup|oper[ae]sional|bisa\s+(?:pesan|order))\b/i.test(normalized)
+    || /\b(setiap\s+hari|tiap\s+hari|hari\s+ini|sekarang|masih|lagi|apakah|minggu|sabtu|weekend|hari\s+libur|libur)\s+(?:toko\s+|katering\s+|dapur\s+)?buka\b/i.test(normalized)
+    || /\b(bisa\s+(?:pesan|order)|mulai\s+(?:pesan|order))\s+jam\s*(berapa|brp)\b/i.test(normalized)
+    || /\bsampai\s+jam\s*(berapa|brp)\b/i.test(normalized)
+  );
+}
+
+function isBlockchainStatusQuestion(normalized) {
+  if (!normalized || PROMPT_INJECTION_RE.test(normalized)) return false;
+  return /\b(blockchain|ledger|hash\s+transaksi|cek\s+rantai|verifikasi\s+(?:blockchain|rantai|transaksi))\b/i.test(normalized);
+}
 
 function getStatus(req, res) {
   res.status(200).json({
@@ -48,7 +87,7 @@ async function postChat(req, res) {
   if (greetingOnly) {
     return res.status(200).json({
       status: 'success',
-      reply: 'Halo, bro! Mau lihat menu, pesan makanan, cek status pesanan, atau tanya harga, stok, jam buka, dan area antar? Kamu bisa pilih tombol cepat yang tersedia di chat ini.',
+      reply: 'Halo, bro! Mau lihat menu, pesan makanan, cek status pesanan, atau tanya harga, stok, jam buka, lokasi operasional, dan area antar? Kamu bisa pilih tombol cepat yang tersedia di chat ini.',
     });
   }
 
@@ -82,6 +121,13 @@ async function postChat(req, res) {
     if (pesanan.status === 'Ditolak' && pesanan.alasan_penolakan) {
       baris.push(`Alasan penolakan: ${pesanan.alasan_penolakan}`);
     }
+    const ledger = await blockchainModel.getOrderLedgerSummary(kodeDicek);
+    if (ledger.recorded && ledger.latest_block) {
+      const statusRantai = ledger.chain_valid ? 'Terverifikasi Valid' : 'Tidak Valid';
+      baris.push(
+        `Blockchain: ${statusRantai} (Blok #${ledger.latest_block.block_index} | Hash: ${formatShortHash(ledger.latest_block.block_hash)})`
+      );
+    }
     return res.status(200).json({
       status: 'success',
       reply: baris.join('\n'),
@@ -92,15 +138,46 @@ async function postChat(req, res) {
   if (tanyaStatusTanpaKode) {
     return res.status(200).json({
       status: 'success',
-      reply: 'Silakan ketik kode pesanan kamu di chat ini (contoh: MAN-A1B2C3D4) untuk mengecek status terbaru.',
+      reply: 'Silakan ketik kode pesanan kamu di chat ini (contoh: MAN-A1B2C3D4) untuk mengecek status terbaru beserta verifikasi blockchain transaksi.',
     });
   }
 
-  const tanyaJamBuka = /\b(jam buka|jam operasional|operasional|buka jam berapa|jam berapa buka|tutup jam berapa|jam berapa tutup|sampai jam berapa|buka setiap hari|setiap hari buka|buka hari apa|hari apa buka)\b/i.test(normalized);
-  if (tanyaJamBuka) {
+  if (isOperationalLocationQuestion(normalized)) {
+    return res.status(200).json({
+      status: 'success',
+      reply: 'Lokasi operasional kami berada di Boulevard No. 10, Manado. Kami buka setiap hari pukul 08.00 sampai 20.00 WITA.',
+    });
+  }
+
+  if (isOperationalHoursQuestion(normalized)) {
     return res.status(200).json({
       status: 'success',
       reply: 'Kami buka setiap hari pukul 08.00 sampai 20.00 WITA.',
+    });
+  }
+
+  if (isBlockchainStatusQuestion(normalized)) {
+    const { verification } = await blockchainModel.getChainVerification();
+    if (verification.totalBlocks === 0) {
+      return res.status(200).json({
+        status: 'success',
+        reply: 'Ledger blockchain transaksi (SHA-256) aktif dan siap mencatat pesanan. Saat ini belum ada blok transaksi yang tersimpan. Kirim kode pesanan (contoh: MAN-A1B2C3D4) untuk mengecek status beserta hash bloknya.',
+      });
+    }
+    if (!verification.valid) {
+      return res.status(200).json({
+        status: 'success',
+        reply: `Peringatan: Verifikasi ledger blockchain menemukan ketidaksesuaian pada ${verification.issues.length} blok dari total ${verification.totalBlocks} blok.`,
+      });
+    }
+    return res.status(200).json({
+      status: 'success',
+      reply: [
+        'Ledger blockchain transaksi terverifikasi VALID (SHA-256).',
+        `Total blok tercatat: ${verification.totalBlocks}`,
+        `Hash blok terbaru: ${formatShortHash(verification.latestHash)}`,
+        'Kirim kode pesanan (contoh: MAN-A1B2C3D4) untuk mengecek bukti blok transaksi pesanan kamu.',
+      ].join('\n'),
     });
   }
 
@@ -543,8 +620,14 @@ async function createPesanan(req, res) {
       buktiPembayaran: savedBukti ? savedBukti.publicPath : null,
       catatan: catatanGabungan,
     });
+    const block = await blockchainModel.recordOrderCreated(pesanan);
     void notifyAdminsNewOrder(pesanan);
-    res.status(201).json({ status: 'success', message: 'Pesanan berhasil dicatat.', data: pesanan });
+    res.status(201).json({
+      status: 'success',
+      message: 'Pesanan berhasil dicatat.',
+      data: pesanan,
+      blockchain: block,
+    });
   } catch (err) {
     if (savedBukti && savedBukti.absolutePath) {
       try { fs.unlinkSync(savedBukti.absolutePath); } catch (_) {}
@@ -570,7 +653,8 @@ async function getStatusPesanan(req, res) {
   }
   const pesanan = await pesananModel.getPesananByKode(normalizedKode);
   if (!pesanan) return res.status(404).json({ status: 'error', message: 'Kode pesanan tidak ditemukan.' });
-  res.status(200).json({ status: 'success', data: pesanan });
+  const blockchain = await blockchainModel.getOrderLedgerSummary(normalizedKode);
+  res.status(200).json({ status: 'success', data: pesanan, blockchain });
 }
 
 async function getPesanan(req, res) {
@@ -595,7 +679,59 @@ async function updateStatusPesanan(req, res) {
     : null;
   const pesanan = await pesananModel.updateStatusPesanan(req.params.id, status, alasanPenolakan);
   if (!pesanan) return res.status(404).json({ status: 'error', message: 'Pesanan tidak ditemukan.' });
-  res.status(200).json({ status: 'success', data: pesanan });
+  const block = await blockchainModel.recordStatusUpdated(pesanan);
+  res.status(200).json({ status: 'success', data: pesanan, blockchain: block });
+}
+
+async function getBlockchain(req, res) {
+  const limitRaw = req.query?.limit;
+  let limit = 50;
+  if (limitRaw !== undefined && limitRaw !== '') {
+    const parsedLimit = parseStrictNonNegativeInt(limitRaw, { min: 1, max: 100 });
+    if (parsedLimit === null) {
+      return res.status(400).json({
+        status: 'error',
+        message: 'Parameter limit harus berupa bilangan bulat antara 1 sampai 100.',
+      });
+    }
+    limit = parsedLimit;
+  }
+
+  const { verification, blocks } = await blockchainModel.getChainVerification();
+  const recentBlocks = blocks.slice(-limit).reverse();
+  res.status(200).json({
+    status: 'success',
+    verification,
+    blocks: recentBlocks,
+  });
+}
+
+async function verifyBlockchain(req, res) {
+  const { verification } = await blockchainModel.getChainVerification();
+  res.status(200).json({
+    status: 'success',
+    verification,
+  });
+}
+
+async function getBlockchainByOrder(req, res) {
+  const kode = sanitizePlainText(req.params.kode);
+  const normalizedKode = kode ? kode.toUpperCase() : '';
+  if (!isValidOrderCode(normalizedKode)) {
+    return res.status(400).json({ status: 'error', message: 'Format kode pesanan tidak valid.' });
+  }
+  const blockchain = await blockchainModel.getOrderLedgerSummary(normalizedKode);
+  if (!blockchain.recorded) {
+    return res.status(404).json({
+      status: 'error',
+      message: 'Blok transaksi untuk kode pesanan ini tidak ditemukan.',
+    });
+  }
+  res.status(200).json({
+    status: 'success',
+    kode_pesanan: normalizedKode,
+    blockchain,
+  });
 }
 
 function validasiRekening(body) {
@@ -682,4 +818,9 @@ module.exports = {
   createRekening,
   updateRekening,
   deleteRekening,
+  getBlockchain,
+  verifyBlockchain,
+  getBlockchainByOrder,
+  isOperationalHoursQuestion,
+  isOperationalLocationQuestion,
 };

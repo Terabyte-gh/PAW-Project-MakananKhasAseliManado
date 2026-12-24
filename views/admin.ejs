@@ -2,6 +2,13 @@
 
 <%
 const daftarRekening = typeof rekening !== 'undefined' && Array.isArray(rekening) ? rekening : [];
+const chainVerify = typeof blockchainVerification !== 'undefined' && blockchainVerification
+  ? blockchainVerification
+  : { valid: true, totalBlocks: 0, latestHash: '', difficulty: 2, issues: [] };
+const daftarBlok = typeof blockchainBlocks !== 'undefined' && Array.isArray(blockchainBlocks) ? blockchainBlocks : [];
+const ringkasHash = typeof formatShortHash === 'function'
+  ? formatShortHash
+  : (h) => (String(h || '').length > 18 ? `${String(h).slice(0, 10)}...${String(h).slice(-6)}` : (String(h || '') || '-'));
 const countByStatus = {
   Semua: pesanan.length,
   Baru: pesanan.filter((p) => p.status === 'Baru').length,
@@ -155,7 +162,98 @@ const countByStatus = {
       </div>
     </section>
 
-    <section id="kelola-menu" class="section-block section-block--sand">
+    <section id="ledger-blockchain" class="section-block section-block--sand">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <h2 class="section-title">Ledger Blockchain Transaksi</h2>
+            <p class="section-subtitle">Setiap pesanan baru dan perubahan status dicatat otomatis sebagai blok SHA-256 berantai agar riwayat transaksi dapat diaudit.</p>
+          </div>
+          <div class="section-meta">
+            <span id="admin-chain-count" class="section-count mono"><%= chainVerify.totalBlocks %> blok</span>
+            <span id="admin-chain-badge" class="chip <%= chainVerify.valid ? 'chip-herb' : 'chip-danger' %>">
+              <%= chainVerify.valid ? 'Rantai Valid' : 'Rantai Tidak Valid' %>
+            </span>
+            <button type="button" id="btn-verifikasi-blockchain" class="btn btn-secondary btn-sm">Verifikasi Rantai</button>
+          </div>
+        </div>
+
+        <p id="admin-chain-feedback" aria-live="polite" class="chain-feedback">
+          <% if (chainVerify.totalBlocks > 0) { %>
+            Hash blok terbaru: <span class="mono"><%= ringkasHash(chainVerify.latestHash) %></span> (kesulitan <%= chainVerify.difficulty %> nol awal).
+          <% } else { %>
+            Ledger siap mencatat blok genesis saat pesanan pertama dibuat.
+          <% } %>
+        </p>
+
+        <% if (daftarBlok.length === 0) { %>
+          <div class="empty-state-box">
+            <p class="empty-state-title">Belum ada blok transaksi tercatat</p>
+            <p class="empty-state-copy">Blok #1 akan terbentuk otomatis saat pelanggan membuat pesanan baru atau saat status pesanan diperbarui.</p>
+          </div>
+        <% } else { %>
+          <div class="table-panel">
+            <table class="order-table">
+              <thead>
+                <tr>
+                  <th scope="col">Blok</th>
+                  <th scope="col">Pesanan &amp; Event</th>
+                  <th scope="col">Data Transaksi</th>
+                  <th scope="col">Hash SHA-256</th>
+                  <th scope="col">Waktu</th>
+                </tr>
+              </thead>
+              <tbody>
+                <% daftarBlok.forEach(function (blk) {
+                  const p = blk.payload || {};
+                  const isCreated = blk.event_type === 'ORDER_CREATED';
+                %>
+                  <tr>
+                    <td>
+                      <div class="mono order-code">#<%= blk.block_index %></div>
+                      <div class="order-note-text mono">Nonce <%= blk.nonce %></div>
+                    </td>
+                    <td>
+                      <div class="order-code-row">
+                        <span class="mono order-code"><%= blk.kode_pesanan %></span>
+                        <span class="chip <%= isCreated ? 'chip-terracotta' : 'chip-neutral' %>">
+                          <%= isCreated ? 'Pesanan Dibuat' : 'Status Diperbarui' %>
+                        </span>
+                      </div>
+                      <% if (p.status) { %>
+                        <div class="order-note-text">Status: <%= p.status %></div>
+                      <% } %>
+                    </td>
+                    <td class="order-dish-cell">
+                      <% if (isCreated) { %>
+                        <div><%= p.makanan || '-' %> (<%= p.jumlah_porsi || 0 %> porsi)</div>
+                        <div class="order-note-text mono"><%= formatRupiah(p.total_harga || 0) %> | <%= p.metode_pembayaran || 'COD' %></div>
+                      <% } else if (p.alasan_penolakan) { %>
+                        <div class="order-reject-reason">Alasan: <%= p.alasan_penolakan %></div>
+                      <% } else { %>
+                        <div class="order-note-text">Perubahan status tercatat ke ledger</div>
+                      <% } %>
+                    </td>
+                    <td>
+                      <div class="chain-hash-stack">
+                        <code class="mono chain-hash-val" title="<%= blk.block_hash %>"><%= ringkasHash(blk.block_hash) %></code>
+                        <span class="chain-hash-prev mono">Prev: <%= ringkasHash(blk.previous_hash) %></span>
+                        <button type="button" class="api-copy-btn" data-copy-hash="<%= blk.block_hash %>" aria-label="Salin hash blok #<%= blk.block_index %>">Salin Hash</button>
+                      </div>
+                    </td>
+                    <td class="mono order-note-text">
+                      <%= blk.timestamp_iso ? new Date(blk.timestamp_iso).toLocaleString('id-ID', { dateStyle: 'short', timeStyle: 'medium' }) : '-' %>
+                    </td>
+                  </tr>
+                <% }); %>
+              </tbody>
+            </table>
+          </div>
+        <% } %>
+      </div>
+    </section>
+
+    <section id="kelola-menu" class="section-block">
       <div class="container">
         <div class="section-head">
           <div>
@@ -225,7 +323,7 @@ const countByStatus = {
       </div>
     </section>
 
-    <section id="kelola-rekening" class="section-block">
+    <section id="kelola-rekening" class="section-block section-block--sand">
       <div class="container">
         <div class="section-head">
           <div>
@@ -541,6 +639,62 @@ const countByStatus = {
             if (show) visibleCount += 1;
           });
           if (emptyFilterBox) emptyFilterBox.hidden = visibleCount > 0;
+        });
+      });
+
+      // 1b. Verifikasi Blockchain & Salin Hash
+      const btnVerifyChain = document.getElementById('btn-verifikasi-blockchain');
+      const chainBadge = document.getElementById('admin-chain-badge');
+      const chainCount = document.getElementById('admin-chain-count');
+      const chainFeedback = document.getElementById('admin-chain-feedback');
+
+      if (btnVerifyChain) {
+        btnVerifyChain.addEventListener('click', async () => {
+          btnVerifyChain.disabled = true;
+          btnVerifyChain.textContent = 'Memverifikasi...';
+          try {
+            const response = await fetch('/api/blockchain/verify');
+            const result = await response.json();
+            if (!response.ok || !result.verification) {
+              throw new Error(result.message || 'Gagal memverifikasi rantai blockchain.');
+            }
+            const v = result.verification;
+            if (chainCount) chainCount.textContent = `${v.totalBlocks} blok`;
+            if (chainBadge) {
+              chainBadge.className = `chip ${v.valid ? 'chip-herb' : 'chip-danger'}`;
+              chainBadge.textContent = v.valid ? 'Rantai Valid' : 'Rantai Tidak Valid';
+            }
+            if (chainFeedback) {
+              const shortH = v.latestHash && v.latestHash.length > 18
+                ? `${v.latestHash.slice(0, 10)}...${v.latestHash.slice(-6)}`
+                : (v.latestHash || '-');
+              chainFeedback.textContent = v.valid
+                ? `Verifikasi selesai: seluruh ${v.totalBlocks} blok valid (hash terbaru ${shortH}).`
+                : `Peringatan: ditemukan ${v.issues.length} ketidaksesuaian pada ledger blockchain!`;
+            }
+            showToast(v.valid ? 'Integritas blockchain terverifikasi valid.' : 'Peringatan: integritas blockchain tidak valid.');
+          } catch (err) {
+            if (chainFeedback) chainFeedback.textContent = err.message || 'Tidak bisa menghubungi server.';
+            showToast(err.message || 'Gagal memverifikasi blockchain.');
+          } finally {
+            btnVerifyChain.disabled = false;
+            btnVerifyChain.textContent = 'Verifikasi Rantai';
+          }
+        });
+      }
+
+      document.querySelectorAll('[data-copy-hash]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const fullHash = btn.dataset.copyHash || '';
+          if (!fullHash) return;
+          try {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+              await navigator.clipboard.writeText(fullHash);
+            }
+            showToast(`Hash blok disalin: ${fullHash.slice(0, 10)}...${fullHash.slice(-6)}`);
+          } catch (_) {
+            showToast(`Hash blok: ${fullHash.slice(0, 10)}...${fullHash.slice(-6)}`);
+          }
         });
       });
 
