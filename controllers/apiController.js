@@ -134,7 +134,8 @@ async function postChat(req, res) {
     });
   }
 
-  const tanyaStatusTanpaKode = /\b(cek status|status pesanan|lacak pesanan|cek pesanan|cek kode)\b/i.test(normalized);
+  const tanyaStatusTanpaKode = !PROMPT_INJECTION_RE.test(normalized)
+    && /\b(cek status|status pesanan|lacak pesanan|cek pesanan|cek kode)\b/i.test(normalized);
   if (tanyaStatusTanpaKode) {
     return res.status(200).json({
       status: 'success',
@@ -181,7 +182,8 @@ async function postChat(req, res) {
     });
   }
 
-  const tanyaAreaAntar = /\b(area antar|wilayah antar|jangkauan antar|bisa antar|ongkir|pengantaran|antar ke mana|daerah antar)\b/i.test(normalized);
+  const tanyaAreaAntar = !PROMPT_INJECTION_RE.test(normalized)
+    && /\b(area antar|wilayah antar|jangkauan antar|bisa antar|ongkir|pengantaran|antar ke mana|daerah antar)\b/i.test(normalized);
   if (tanyaAreaAntar) {
     return res.status(200).json({
       status: 'success',

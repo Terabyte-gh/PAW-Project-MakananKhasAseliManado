@@ -2,6 +2,9 @@ const crypto = require('crypto');
 
 const GENESIS_PREV_HASH = '0'.repeat(64);
 const BLOCK_DIFFICULTY = 2;
+const MAX_DIFFICULTY = 4;
+const MAX_MINE_NONCE = 1000000;
+const HEX_64_RE = /^[a-f0-9]{64}$/;
 const ALLOWED_EVENT_TYPES = Object.freeze(['ORDER_CREATED', 'STATUS_UPDATED']);
 
 function canonicalize(value) {
@@ -120,14 +123,21 @@ function mineBlock({
   }
 
   const normalizedKode = String(kode_pesanan || '').trim().toUpperCase();
+  if (!normalizedKode) {
+    throw new Error('kode_pesanan is required for mining a block.');
+  }
+  const safeDifficulty = Math.min(MAX_DIFFICULTY, Math.max(0, Number(difficulty) || 0));
   const normalizedPayload = canonicalize(payload);
   const payloadHash = computePayloadHash(normalizedPayload);
   const prevHash = String(previous_hash || GENESIS_PREV_HASH).trim().toLowerCase();
-  const targetPrefix = '0'.repeat(Math.max(0, Number(difficulty) || 0));
+  if (!HEX_64_RE.test(prevHash)) {
+    throw new Error('previous_hash must be a valid 64-character SHA-256 hex digest.');
+  }
+  const targetPrefix = '0'.repeat(safeDifficulty);
 
   let nonce = 0;
   let blockHash = '';
-  while (true) {
+  while (nonce <= MAX_MINE_NONCE) {
     blockHash = computeBlockHash({
       block_index: indexNum,
       kode_pesanan: normalizedKode,
@@ -141,6 +151,9 @@ function mineBlock({
       break;
     }
     nonce += 1;
+  }
+  if (nonce > MAX_MINE_NONCE) {
+    throw new Error('Exceeded maximum mining nonce limit.');
   }
 
   return {
@@ -212,7 +225,29 @@ function verifyChain(blocks, { difficulty = BLOCK_DIFFICULTY } = {}) {
       });
     }
 
-    if (!payloadObj) {
+    if (!Number.isInteger(nonce) || nonce < 0) {
+      issues.push({
+        block_index: expectedIndex,
+        kode_pesanan: kodePesanan,
+        reason: 'Nilai nonce blok tidak valid.',
+      });
+    }
+
+    if (!timestampIso || Number.isNaN(Date.parse(timestampIso))) {
+      issues.push({
+        block_index: expectedIndex,
+        kode_pesanan: kodePesanan,
+        reason: 'Format timestamp_iso blok tidak valid.',
+      });
+    }
+
+    if (!HEX_64_RE.test(storedPayloadHash)) {
+      issues.push({
+        block_index: expectedIndex,
+        kode_pesanan: kodePesanan,
+        reason: 'Format payload_hash bukan SHA-256 64 karakter hex.',
+      });
+    } else if (!payloadObj) {
       issues.push({
         block_index: expectedIndex,
         kode_pesanan: kodePesanan,
@@ -239,7 +274,7 @@ function verifyChain(blocks, { difficulty = BLOCK_DIFFICULTY } = {}) {
       timestamp_iso: timestampIso,
     });
 
-    if (recalculatedBlockHash !== storedBlockHash) {
+    if (!HEX_64_RE.test(storedBlockHash) || recalculatedBlockHash !== storedBlockHash) {
       issues.push({
         block_index: expectedIndex,
         kode_pesanan: kodePesanan,
